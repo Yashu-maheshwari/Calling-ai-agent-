@@ -1,0 +1,430 @@
+/**
+ * AME Bazaar Outbound Calling Campaign Manager
+ * This file is designed for Google Apps Script.
+ */
+
+// Global config variables
+var DRY_RUN = true;
+
+/**
+ * Creates and sets up the required sheets and headers.
+ */
+function setupSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  var sheets = {
+    "CUSTOMERS": ["customer_id", "customer_name", "phone", "consent_status", "active", "validation_status", "error"],
+    "CAMPAIGNS": ["campaign_id", "campaign_name", "greeting", "status", "created_at", "approved_at", "total_customers", "completed", "failed", "pending"],
+    "CALL_QUEUE": ["queue_id", "campaign_id", "customer_id", "phone", "status", "attempts", "last_attempt", "next_attempt", "result", "error"],
+    "CALL_LOG": ["timestamp", "campaign_id", "customer_id", "status", "duration", "result", "error"],
+    "SETTINGS": ["key", "value"]
+  };
+  
+  for (var name in sheets) {
+    var sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+    }
+    sheet.clear();
+    sheet.appendRow(sheets[name]);
+    sheet.getRange(1, 1, 1, sheets[name].length).setFontWeight("bold");
+  }
+  
+  // Set default settings
+  var settingsSheet = ss.getSheetByName("SETTINGS");
+  settingsSheet.appendRow(["dry_run", "true"]);
+  settingsSheet.appendRow(["max_attempts", "3"]);
+  settingsSheet.appendRow(["batch_size", "10"]);
+  settingsSheet.appendRow(["gap_seconds", "0"]);
+  settingsSheet.appendRow(["start_time", "09:00"]);
+  settingsSheet.appendRow(["end_time", "20:00"]);
+}
+
+/**
+ * Validates and normalizes phone numbers for Indian formatting.
+ */
+function validateIndianMobile(phone) {
+  if (!phone) return null;
+  // Strip spaces, dashes, parentheses
+  var clean = String(phone).replace(/[\s\-\(\)]/g, '');
+  
+  // Clean prefix: e.g. 0 or 91
+  if (clean.substring(0, 3) === "+91") {
+    clean = clean.substring(3);
+  } else if (clean.substring(0, 2) === "91") {
+    clean = clean.substring(2);
+  } else if (clean.charAt(0) === "0") {
+    clean = clean.substring(1);
+  }
+  
+  // Valid Indian mobile numbers are exactly 10 digits starting with 6, 7, 8, or 9
+  var regex = /^[6-9]\d{9}$/;
+  return regex.test(clean) ? "+91" + clean : null;
+}
+
+/**
+ * Validates all customer entries in the CUSTOMERS sheet.
+ */
+function validateCustomers() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("CUSTOMERS");
+  if (!sheet) return;
+  
+  var data = sheet.getDataRange().getValues();
+  // Header: customer_id (0), customer_name (1), phone (2), consent_status (3), active (4), validation_status (5), error (6)
+  
+  for (var i = 1; i < data.length; i++) {
+    var phone = data[i][2];
+    var consent = String(data[i][3]).toUpperCase();
+    var active = String(data[i][4]).toUpperCase();
+    
+    var normalizedPhone = validateIndianMobile(phone);
+    if (!normalizedPhone) {
+      sheet.getRange(i + 1, 6).setValue("INVALID");
+      sheet.getRange(i + 1, 7).setValue("Invalid Indian mobile number format");
+    } else if (consent !== "YES" && consent !== "TRUE") {
+      sheet.getRange(i + 1, 6).setValue("SKIPPED");
+      sheet.getRange(i + 1, 7).setValue("No customer consent");
+    } else if (active !== "YES" && active !== "TRUE") {
+      sheet.getRange(i + 1, 6).setValue("SKIPPED");
+      sheet.getRange(i + 1, 7).setValue("Customer is inactive");
+    } else {
+      sheet.getRange(i + 1, 6).setValue("VALID");
+      sheet.getRange(i + 1, 7).setValue("");
+      sheet.getRange(i + 1, 3).setValue(normalizedPhone); // Update normalized format
+    }
+  }
+}
+
+/**
+ * Detects and marks duplicates in the CUSTOMERS sheet.
+ */
+function deduplicateCustomers() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("CUSTOMERS");
+  if (!sheet) return;
+  
+  var data = sheet.getDataRange().getValues();
+  var seen = {};
+  
+  for (var i = 1; i < data.length; i++) {
+    var phone = data[i][2];
+    var status = data[i][5];
+    if (status !== "VALID") continue;
+    
+    if (seen[phone]) {
+      sheet.getRange(i + 1, 6).setValue("DUPLICATE");
+      sheet.getRange(i + 1, 7).setValue("Duplicate customer entry based on phone");
+    } else {
+      seen[phone] = true;
+    }
+  }
+}
+
+/**
+ * Creates a new campaign record and populates the CALL_QUEUE.
+ */
+function createCampaign(campaignId, name, greeting) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  // 1. Add Campaign entry
+  var compSheet = ss.getSheetByName("CAMPAIGNS");
+  compSheet.appendRow([
+    campaignId,
+    name,
+    greeting,
+    "DRAFT",
+    new Date().toISOString(),
+    "", // approved_at
+    0, // total
+    0, // completed
+    0, // failed
+    0  // pending
+  ]);
+  
+  // 2. Populate queue from VALID customers
+  var custSheet = ss.getSheetByName("CUSTOMERS");
+  var queueSheet = ss.getSheetByName("CALL_QUEUE");
+  
+  var custData = custSheet.getDataRange().getValues();
+  var total = 0;
+  
+  for (var i = 1; i < custData.length; i++) {
+    if (custData[i][5] === "VALID") {
+      var queueId = "Q-" + campaignId + "-" + custData[i][0];
+      queueSheet.appendRow([
+        queueId,
+        campaignId,
+        custData[i][0], // customer_id
+        custData[i][2], // phone
+        "PENDING",
+        0, // attempts
+        "", // last_attempt
+        "", // next_attempt
+        "", // result
+        ""  // error
+      ]);
+      total++;
+    }
+  }
+  
+  // Update total count in Campaign sheet
+  var compData = compSheet.getDataRange().getValues();
+  for (var j = 1; j < compData.length; j++) {
+    if (compData[j][0] === campaignId) {
+      compSheet.getRange(j + 1, 7).setValue(total);
+      compSheet.getRange(j + 1, 10).setValue(total);
+      break;
+    }
+  }
+}
+
+/**
+ * Approves a campaign to enable execution.
+ */
+function approveCampaign(campaignId) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("CAMPAIGNS");
+  var data = sheet.getDataRange().getValues();
+  
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === campaignId) {
+      sheet.getRange(i + 1, 4).setValue("APPROVED");
+      sheet.getRange(i + 1, 6).setValue(new Date().toISOString());
+      break;
+    }
+  }
+}
+
+/**
+ * Pauses a campaign batch.
+ */
+function pauseCampaign(campaignId) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("CAMPAIGNS");
+  var data = sheet.getDataRange().getValues();
+  
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === campaignId) {
+      sheet.getRange(i + 1, 4).setValue("PAUSED");
+      break;
+    }
+  }
+}
+
+/**
+ * Resumes a paused campaign.
+ */
+function resumeCampaign(campaignId) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName("CAMPAIGNS");
+  var data = sheet.getDataRange().getValues();
+  
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][0] === campaignId) {
+      sheet.getRange(i + 1, 4).setValue("RUNNING");
+      break;
+    }
+  }
+}
+
+/**
+ * Runs a single campaign batch using simulated mock adapter results.
+ */
+function runCampaignBatch(campaignId) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  // Check settings
+  var settingsSheet = ss.getSheetByName("SETTINGS");
+  var settingsData = settingsSheet.getDataRange().getValues();
+  var settings = {};
+  for (var i = 1; i < settingsData.length; i++) {
+    settings[settingsData[i][0]] = settingsData[i][1];
+  }
+  
+  var maxAttempts = Number(settings["max_attempts"] || 3);
+  var batchSize = Number(settings["batch_size"] || 10);
+  
+  // Verify Campaign is APPROVED/RUNNING
+  var campSheet = ss.getSheetByName("CAMPAIGNS");
+  var campData = campSheet.getDataRange().getValues();
+  var isApproved = false;
+  var campRowIdx = -1;
+  
+  for (var j = 1; j < campData.length; j++) {
+    if (campData[j][0] === campaignId) {
+      var status = campData[j][3];
+      if (status === "APPROVED" || status === "RUNNING") {
+        isApproved = true;
+        campRowIdx = j + 1;
+        campSheet.getRange(campRowIdx, 4).setValue("RUNNING");
+      }
+      break;
+    }
+  }
+  
+  if (!isApproved) {
+    Logger.log("Campaign must be approved before running.");
+    return;
+  }
+  
+  var queueSheet = ss.getSheetByName("CALL_QUEUE");
+  var queueData = queueSheet.getDataRange().getValues();
+  var logSheet = ss.getSheetByName("CALL_LOG");
+  
+  var processed = 0;
+  
+  for (var k = 1; k < queueData.length; k++) {
+    if (processed >= batchSize) break;
+    
+    var qCampaignId = queueData[k][1];
+    var qStatus = queueData[k][4];
+    var attempts = Number(queueData[k][5]);
+    
+    if (qCampaignId === campaignId && (qStatus === "PENDING" || (qStatus === "FAILED" && attempts < maxAttempts))) {
+      var phone = queueData[k][3];
+      var customerId = queueData[k][2];
+      
+      // Simulate/Dry Run calling
+      var callResult = "completed";
+      var duration = 0;
+      var error = "";
+      
+      var roll = Math.random();
+      if (roll < 0.70) {
+        callResult = "completed";
+        duration = Math.floor(Math.random() * 50) + 10;
+      } else if (roll < 0.85) {
+        callResult = "no-answer";
+        duration = 0;
+      } else if (roll < 0.95) {
+        callResult = "busy";
+        duration = 0;
+      } else {
+        callResult = "voicemail";
+        duration = 15;
+      }
+      
+      // Update queue details
+      queueSheet.getRange(k + 1, 5).setValue(callResult === "completed" ? "COMPLETED" : "FAILED");
+      queueSheet.getRange(k + 1, 6).setValue(attempts + 1);
+      queueSheet.getRange(k + 1, 7).setValue(new Date().toISOString());
+      queueSheet.getRange(k + 1, 9).setValue(callResult);
+      queueSheet.getRange(k + 1, 10).setValue(callResult === "completed" ? "" : "Simulated call failure");
+      
+      // Log entries
+      logSheet.appendRow([
+        new Date().toISOString(),
+        campaignId,
+        customerId,
+        callResult === "completed" ? "SUCCESS" : "FAILED",
+        duration,
+        callResult,
+        callResult === "completed" ? "" : "Simulated call failure"
+      ]);
+      
+      processed++;
+    }
+  }
+  
+  // Refresh and update campaign statistics
+  getCampaignStatus(campaignId);
+}
+
+/**
+ * Computes campaign stats from call queue and updates the dashboard row.
+ */
+function getCampaignStatus(campaignId) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var queueSheet = ss.getSheetByName("CALL_QUEUE");
+  var queueData = queueSheet.getDataRange().getValues();
+  
+  var completed = 0;
+  var failed = 0;
+  var pending = 0;
+  
+  for (var i = 1; i < queueData.length; i++) {
+    if (queueData[i][1] === campaignId) {
+      var status = queueData[i][4];
+      if (status === "COMPLETED") completed++;
+      else if (status === "FAILED") failed++;
+      else if (status === "PENDING") pending++;
+    }
+  }
+  
+  var campSheet = ss.getSheetByName("CAMPAIGNS");
+  var campData = campSheet.getDataRange().getValues();
+  for (var j = 1; j < campData.length; j++) {
+    if (campData[j][0] === campaignId) {
+      campSheet.getRange(j + 1, 8).setValue(completed);
+      campSheet.getRange(j + 1, 9).setValue(failed);
+      campSheet.getRange(j + 1, 10).setValue(pending);
+      
+      if (pending === 0 && (completed + failed) > 0) {
+        campSheet.getRange(j + 1, 4).setValue("COMPLETED");
+      }
+      break;
+    }
+  }
+}
+
+/**
+ * Reset campaign execution queue and logs for dry-run testing.
+ */
+function resetDryRun(campaignId) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  // 1. Reset Call Queue status
+  var queueSheet = ss.getSheetByName("CALL_QUEUE");
+  var queueData = queueSheet.getDataRange().getValues();
+  for (var i = 1; i < queueData.length; i++) {
+    if (queueData[i][1] === campaignId) {
+      queueSheet.getRange(i + 1, 5).setValue("PENDING");
+      queueSheet.getRange(i + 1, 6).setValue(0);
+      queueSheet.getRange(i + 1, 7).setValue("");
+      queueSheet.getRange(i + 1, 9).setValue("");
+      queueSheet.getRange(i + 1, 10).setValue("");
+    }
+  }
+  
+  // 2. Clear Call logs matching campaign
+  var logSheet = ss.getSheetByName("CALL_LOG");
+  var logData = logSheet.getDataRange().getValues();
+  // Clear rows backwards to avoid index shifting problems
+  for (var j = logData.length - 1; j >= 1; j--) {
+    if (logData[j][1] === campaignId) {
+      logSheet.deleteRow(j + 1);
+    }
+  }
+  
+  // 3. Reset Campaign status
+  var campSheet = ss.getSheetByName("CAMPAIGNS");
+  var campData = campSheet.getDataRange().getValues();
+  for (var k = 1; k < campData.length; k++) {
+    if (campData[k][0] === campaignId) {
+      campSheet.getRange(k + 1, 4).setValue("DRAFT");
+      campSheet.getRange(k + 1, 6).setValue(""); // Clear approved_at
+      campSheet.getRange(k + 1, 8).setValue(0);
+      campSheet.getRange(k + 1, 9).setValue(0);
+      campSheet.getRange(k + 1, 10).setValue(campData[k][6]); // Restore pending count
+      break;
+    }
+  }
+}
+
+// Conditionally expose logic for Node environment testing
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    setupSheets: setupSheets,
+    validateIndianMobile: validateIndianMobile,
+    validateCustomers: validateCustomers,
+    deduplicateCustomers: deduplicateCustomers,
+    createCampaign: createCampaign,
+    approveCampaign: approveCampaign,
+    pauseCampaign: pauseCampaign,
+    resumeCampaign: resumeCampaign,
+    runCampaignBatch: runCampaignBatch,
+    getCampaignStatus: getCampaignStatus,
+    resetDryRun: resetDryRun
+  };
+}

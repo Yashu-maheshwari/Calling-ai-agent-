@@ -1,6 +1,7 @@
 const assert = require('assert');
 const MockTelephonyAdapter = require('../integration/telephony/mock_adapter');
 const CampaignQueueEngine = require('../google-apps-script/campaign_queue');
+const CodeGS = require('../google-apps-script/Code.gs');
 
 // Standard test runner shim for zero-dependency execution
 if (typeof describe === 'undefined') {
@@ -30,103 +31,204 @@ if (typeof describe === 'undefined') {
   };
 }
 
-describe('AME Bazaar Campaign Engine Tests', () => {
-  let adapter;
-  let engine;
+// -----------------------------------------------------------------
+// Google Sheets Mock API Framework
+// -----------------------------------------------------------------
+class MockRange {
+  constructor(sheet, row, col, numRows = 1, numCols = 1) {
+    this.sheet = sheet;
+    this.row = row;
+    this.col = col;
+    this.numRows = numRows;
+    this.numCols = numCols;
+  }
+
+  setValue(val) {
+    this.sheet.data[this.row - 1][this.col - 1] = val;
+  }
+
+  setFontWeight(weight) {
+    // Mock action, no-op for data preservation
+    return this;
+  }
+
+  getValues() {
+    return this.sheet.data;
+  }
+}
+
+class MockSheet {
+  constructor(name) {
+    this.name = name;
+    this.data = [];
+  }
+
+  clear() {
+    this.data = [];
+  }
+
+  appendRow(arr) {
+    this.data.push([...arr]);
+  }
+
+  deleteRow(rowIdx) {
+    this.data.splice(rowIdx - 1, 1);
+  }
+
+  getDataRange() {
+    return new MockRange(this, 1, 1, this.data.length, this.data[0] ? this.data[0].length : 1);
+  }
+
+  getRange(row, col) {
+    return new MockRange(this, row, col);
+  }
+}
+
+class MockSpreadsheet {
+  constructor() {
+    this.sheets = {};
+  }
+
+  insertSheet(name) {
+    this.sheets[name] = new MockSheet(name);
+    return this.sheets[name];
+  }
+
+  getSheetByName(name) {
+    return this.sheets[name];
+  }
+
+  getActiveSpreadsheet() {
+    return this;
+  }
+}
+
+describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
+  let mockSS;
 
   beforeEach(() => {
-    adapter = new MockTelephonyAdapter();
-    engine = new CampaignQueueEngine(adapter, {
-      maxAttempts: 3,
-      batchSize: 5,
-      gapBetweenCallsMs: 0 // Disable delay for fast execution in tests
-    });
+    mockSS = new MockSpreadsheet();
+    // Expose mock SpreadsheetApp globally for Code.gs function runs
+    global.SpreadsheetApp = mockSS;
+    global.Logger = { log: console.log };
+
+    // Setup initial sheet structures
+    CodeGS.setupSheets();
   });
 
-  it('should validate and normalize phone numbers', () => {
-    assert.strictEqual(engine.validatePhoneNumber('+91 99999-88888'), '+919999988888');
-    assert.strictEqual(engine.validatePhoneNumber('invalid-phone'), false);
+  it('should validate and normalize Indian mobile numbers correctly', () => {
+    assert.strictEqual(CodeGS.validateIndianMobile('9876543210'), '+919876543210');
+    assert.strictEqual(CodeGS.validateIndianMobile('+91 99999 88888'), '+919999988888');
+    assert.strictEqual(CodeGS.validateIndianMobile('08888877777'), '+918888877777');
+    assert.strictEqual(CodeGS.validateIndianMobile('12345'), null); // too short
+    assert.strictEqual(CodeGS.validateIndianMobile('5888877777'), null); // invalid starting digit
   });
 
-  it('should prevent duplicate customers based on normalized phone numbers', () => {
-    const rawList = [
-      { customer_id: '1', customer_name: 'Rahul', phone: '+919999988888', status: 'PENDING' },
-      { customer_id: '2', customer_name: 'Amit', phone: '+919999988888', status: 'PENDING' },
-      { customer_id: '3', customer_name: 'Vikram', phone: '+918888877777', status: 'PENDING' }
-    ];
-
-    const { uniqueList, duplicates } = engine.deduplicateList(rawList);
-    assert.strictEqual(uniqueList.filter(c => c.status !== 'SKIPPED').length, 2);
-    assert.strictEqual(duplicates.length, 1);
-    assert.strictEqual(duplicates[0].error, 'Duplicate Customer Entry');
-  });
-
-  it('should honor the human approval gate', async () => {
-    const customers = [
-      { customer_id: '1', customer_name: 'Rahul', phone: '+919999988888', status: 'PENDING', greeting: 'Hi' }
-    ];
-
-    // Try processing with UNAPPROVED gate
-    let result = await engine.processBatch(customers, 'PENDING');
-    assert.strictEqual(result.status, 'PAUSED');
-    assert.strictEqual(customers[0].status, 'PENDING');
-
-    // Run again with APPROVED gate
-    result = await engine.processBatch(customers, 'APPROVED');
-    assert.strictEqual(result.status, 'RUNNING');
-    assert.ok(['COMPLETED', 'FAILED'].includes(customers[0].status));
-  });
-
-  it('should respect retry policy and maximum attempts', async () => {
-    const customer = { 
-      customer_id: '1', 
-      customer_name: 'Rahul', 
-      phone: '+919999988888', 
-      status: 'FAILED', 
-      attempts: 3, 
-      greeting: 'Hi' 
-    };
-
-    const customers = [customer];
-    const result = await engine.processBatch(customers, 'APPROVED');
+  it('should validate and deduplicate customer data rows correctly', () => {
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
     
-    // Since attempts is at max limit, no calls should occur
-    assert.strictEqual(result.processedCount, 0);
-    assert.strictEqual(customer.attempts, 3); // Unchanged
+    // Add raw records
+    custSheet.appendRow(['1', 'Rahul', '9999988888', 'YES', 'YES', '', '']);
+    custSheet.appendRow(['2', 'Duplicate', '99999-88888', 'YES', 'YES', '', '']);
+    custSheet.appendRow(['3', 'No Consent', '8888877777', 'NO', 'YES', '', '']);
+    custSheet.appendRow(['4', 'Inactive', '7777766666', 'YES', 'NO', '', '']);
+    custSheet.appendRow(['5', 'Invalid Phone', '12345', 'YES', 'YES', '', '']);
+
+    CodeGS.validateCustomers();
+    CodeGS.deduplicateCustomers();
+
+    const data = custSheet.data;
+    
+    // Check validation states
+    assert.strictEqual(data[1][5], 'VALID'); // Rahul
+    assert.strictEqual(data[2][5], 'DUPLICATE'); // Duplicate Rahul number
+    assert.strictEqual(data[3][5], 'SKIPPED'); // No Consent
+    assert.strictEqual(data[4][5], 'SKIPPED'); // Inactive
+    assert.strictEqual(data[5][5], 'INVALID'); // Invalid Phone
   });
 
-  it('should successfully run a 7,000-customer dry-run simulation', async () => {
-    // Generate 7,000 mock customers
-    const bigCampaign = [];
+  it('should create campaign queue records from valid customers only', () => {
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
+    custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'YES', 'VALID', '']);
+    custSheet.appendRow(['102', 'Skip', '+918888877777', 'NO', 'YES', 'SKIPPED', '']);
+
+    CodeGS.createCampaign('CAMP-01', 'Festival 2026', 'Greeting details');
+
+    const campData = mockSS.getSheetByName('CAMPAIGNS').data;
+    const queueData = mockSS.getSheetByName('CALL_QUEUE').data;
+
+    assert.strictEqual(campData[1][3], 'DRAFT'); // status
+    assert.strictEqual(campData[1][6], 1); // total valid customers
+
+    // Check queue entry
+    assert.strictEqual(queueData.length, 2); // Header + 1 record
+    assert.strictEqual(queueData[1][1], 'CAMP-01');
+    assert.strictEqual(queueData[1][2], '101');
+    assert.strictEqual(queueData[1][4], 'PENDING');
+  });
+
+  it('should process campaign runs only when status is APPROVED/RUNNING', () => {
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
+    custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'YES', 'VALID', '']);
+    CodeGS.createCampaign('CAMP-01', 'Festival 2026', 'Greeting');
+
+    // Run when DRAFT -> Should log warning and do nothing
+    CodeGS.runCampaignBatch('CAMP-01');
+    assert.strictEqual(mockSS.getSheetByName('CALL_QUEUE').data[1][4], 'PENDING');
+
+    // Approve and Run
+    CodeGS.approveCampaign('CAMP-01');
+    CodeGS.runCampaignBatch('CAMP-01');
+
+    const queueStatus = mockSS.getSheetByName('CALL_QUEUE').data[1][4];
+    assert.ok(['COMPLETED', 'FAILED'].includes(queueStatus));
+  });
+
+  it('should successfully complete a full 7,000-customer dry-run simulation', () => {
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
+    
+    // 1. Generate 7,000 customers
     for (let i = 1; i <= 7000; i++) {
-      bigCampaign.push({
-        customer_id: `c_${i}`,
-        customer_name: `Customer_${i}`,
-        phone: `+9199999${String(i).padStart(5, '0')}`,
-        status: 'PENDING',
-        attempts: 0,
-        greeting: `Namaste Customer_${i}`
-      });
+      custSheet.appendRow([
+        `C-${i}`,
+        `Customer_${i}`,
+        `99999${String(i).padStart(5, '0')}`,
+        'YES',
+        'YES',
+        '',
+        ''
+      ]);
     }
 
-    // Set batch size to 7,000 for full simulation
-    engine.batchSize = 7000;
+    // 2. Run validations and deduplication
+    CodeGS.validateCustomers();
+    CodeGS.deduplicateCustomers();
 
+    // 3. Create Campaign
+    CodeGS.createCampaign('CAMP-7K', 'Raksha Bandhan 7K', 'Welcome greeting');
+
+    // Verify 7,000 records queued
+    const totalCount = mockSS.getSheetByName('CAMPAIGNS').data[1][6];
+    assert.strictEqual(totalCount, 7000);
+
+    // 4. Approve Campaign
+    CodeGS.approveCampaign('CAMP-7K');
+
+    // Update settings: change batch size to 7,000
+    const settingsSheet = mockSS.getSheetByName('SETTINGS');
+    settingsSheet.data[3][1] = 7000; // Index 3 is batch_size row
+
+    // 5. Execute Campaign Batch
     const start = Date.now();
-    const result = await engine.processBatch(bigCampaign, 'APPROVED');
+    CodeGS.runCampaignBatch('CAMP-7K');
     const end = Date.now();
 
-    assert.strictEqual(result.processedCount, 7000);
-    assert.strictEqual(bigCampaign.filter(c => c.status === 'COMPLETED').length + 
-                       bigCampaign.filter(c => c.status === 'FAILED').length, 7000);
+    const campRow = mockSS.getSheetByName('CAMPAIGNS').data[1];
     
-    console.log(`\n  >> Simulating 7,000 calls completed in: ${(end - start) / 1000}s`);
-    
-    // Ensure all mocked calls did not contact any actual API endpoints
-    assert.strictEqual(adapter.calls.size, 7000);
-    for (const [runId, call] of adapter.calls.entries()) {
-      assert.ok(runId.startsWith('mock_run_'));
-      assert.ok(call.duration >= 0);
-    }
+    assert.strictEqual(campRow[3], 'COMPLETED'); // Campaign status should update to COMPLETED
+    assert.strictEqual(campRow[7] + campRow[8], 7000); // Completed + Failed = 7000
+    assert.strictEqual(mockSS.getSheetByName('CALL_LOG').data.length, 7001); // Header + 7000 logs
+
+    console.log(`\n  >> Sheets Campaign Dry-Run (7,000 rows) completed in: ${(end - start) / 1000}s`);
   });
 });

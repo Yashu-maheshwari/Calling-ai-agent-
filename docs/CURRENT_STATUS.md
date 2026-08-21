@@ -127,6 +127,8 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Created `docs/COST_AND_RISK_POLICY.md` mapping out the zero-cost rules and human-in-the-loop progression gates.
 - [x] Created `docs/FREE_TELEPHONY_FEASIBILITY.md` evaluating Android/SIM calling options and blocks.
 - [x] Designed and implemented the telephony-agnostic free development layer (mock adapter, campaign engine, schemas, setup scripts, and test suite).
+- [x] Created Google Sheets schema, Apps Script campaign controller `Code.gs`, and validation tests for 7,000 dry-run execution.
+- [x] Created `docs/GOOGLE_APPS_SCRIPT_SETUP.md` explaining deployment and execution flows.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).

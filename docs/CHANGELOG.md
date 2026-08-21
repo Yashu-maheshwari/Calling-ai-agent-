@@ -20,6 +20,9 @@
 - Created `docs/COST_AND_RISK_POLICY.md` establishing the Zero-Cost-First constraints, risk matrix, and progression gates.
 - Created `docs/FREE_TELEPHONY_FEASIBILITY.md` evaluating local/mobile telephony alternatives and cost/risk comparison.
 - Implemented the telephony-agnostic campaign queue layer including MockTelephonyAdapter, CampaignQueueEngine, json-schema validations, shell start/health scripts, and the Node.js test suite.
+- Created `google-apps-script/Code.gs` containing Sheets setup, phone validation, deduplication, human-in-the-loop approvals, and campaign dry-run execution.
+- Created `docs/GOOGLE_APPS_SCRIPT_SETUP.md` explaining Google Spreadsheet integration and script setup.
+- Updated `tests/telephony_tests.js` with Google Sheets and Apps Script mocks to run a 7,000-customer dry-run simulation locally.
 
 ### [1.20.0] - 2026-08-08
 #### Removed
