@@ -1,7 +1,7 @@
 const assert = require('assert');
 const MockTelephonyAdapter = require('../integration/telephony/mock_adapter');
 const CampaignQueueEngine = require('../google-apps-script/campaign_queue');
-const CodeGS = require('../google-apps-script/Code.gs');
+const CodeGS = require('../google-apps-script/Code.js');
 
 // Standard test runner shim for zero-dependency execution
 if (typeof describe === 'undefined') {

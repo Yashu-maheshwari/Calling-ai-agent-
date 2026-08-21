@@ -256,19 +256,33 @@ function runCampaignBatch(campaignId) {
     settings[settingsData[i][0]] = settingsData[i][1];
   }
   
+  // Parameter fallback logic for direct GUI run
+  campaignId = campaignId || settings["active_campaign_id"];
+  
+  var campSheet = ss.getSheetByName("CAMPAIGNS");
+  var campData = campSheet.getDataRange().getValues();
+  
+  if (!campaignId && campData.length > 1) {
+    campaignId = campData[campData.length - 1][0]; // Fallback to the latest campaign row
+  }
+  
+  Logger.log("Diagnostic: runCampaignBatch called with campaignId=" + campaignId + " (type: " + typeof campaignId + ")");
+  Logger.log("Diagnostic: target Spreadsheet ID=" + SPREADSHEET_ID);
+  
   var maxAttempts = Number(settings["max_attempts"] || 3);
   var batchSize = Number(settings["batch_size"] || 10);
   
   // Verify Campaign is APPROVED/RUNNING
-  var campSheet = ss.getSheetByName("CAMPAIGNS");
-  var campData = campSheet.getDataRange().getValues();
   var isApproved = false;
   var campRowIdx = -1;
   
   for (var j = 1; j < campData.length; j++) {
-    if (campData[j][0] === campaignId) {
-      var status = campData[j][3];
-      var normStatus = String(status).trim().toUpperCase();
+    var rawCampId = campData[j][0];
+    var rawStatus = campData[j][3];
+    Logger.log("Diagnostic: Checking campaign row " + (j + 1) + ". ID=" + rawCampId + ", status=" + JSON.stringify(rawStatus) + " (type: " + typeof rawStatus + ", length: " + (rawStatus ? String(rawStatus).length : 0) + ")");
+    
+    if (rawCampId === campaignId) {
+      var normStatus = String(rawStatus).trim().toUpperCase();
       if (normStatus === "APPROVED" || normStatus === "RUNNING") {
         isApproved = true;
         campRowIdx = j + 1;

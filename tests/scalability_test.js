@@ -1,5 +1,5 @@
 const assert = require('assert');
-const CodeGS = require('../google-apps-script/Code.gs');
+const CodeGS = require('../google-apps-script/Code.js');
 
 class MockRange {
   constructor(sheet) {
