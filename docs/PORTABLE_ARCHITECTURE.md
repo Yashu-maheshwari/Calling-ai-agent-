@@ -85,10 +85,20 @@ To successfully deploy the platform, the following credentials must be set in th
 * **Database Re-Keying**: Changing `POSTGRES_PASSWORD` after volumes are initialized does not alter the underlying PG storage password. *Mitigation*: Ensure setup scripts verify volume state before applying config updates.
 * **Port Conflicts**: Port `5432` (Postgres) or `8000` (API) may be in use by existing software. *Mitigation*: The startup scripts will verify port availability before executing containers.
 * **Telephony Config Variations**: Telephony SIP registration might require specific local configurations. *Mitigation*: Keep provider parameters generic in the initialization SQL, allowing setup override values via the dashboard UI.
+* **Cost & Budget Risks**: Overrunning calling limits on unverified paid telephony setups. *Mitigation*: Adhere to the Zero-Spend approval gates mapped in `docs/COST_AND_RISK_POLICY.md`.
 
 ---
 
-## 8. Exact Next Implementation Step
+## 8. Permanent Zero-Cost & Low-Risk Rules
+* **Zero-Cost-First**: All integrations must prioritize ₹0 software and infrastructure fees.
+* **Telephony Pricing Verification**: Telephony costs must not be assumed. Cloudonix is treated as a paid service until free-tier routing is explicitly verified.
+* **Zero-Spend Gate**: Before triggering calling integrations, verify the estimated cost, remaining free allowance, and require human approval.
+* **Campaign Scaling Progression**: Strictly progress from browser voice tests -> 1 test call -> 10 calls -> 100 calls (each phase requires separate, explicit manual human approval).
+* **Environment Isolation**: The currently working local Dograh path (`C:\Users\user\dograh`) must remain untouched.
+
+---
+
+## 9. Exact Next Implementation Step
 1. Clean Workflow `1`'s JSON definition file (`workflow_1.json`) to:
    * Strip mentions of `"Sam"`.
    * Change greeting text to template variables `{{greeting}}`.

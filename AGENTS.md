@@ -46,3 +46,12 @@ The primary calling flow is managed by **Workflow ID 1**:
 ## 5. Security Rules
 * **No Secrets in Repo**: All API keys, database passwords, and provider credentials must reside in environment variables/`.env` files or Google Apps Script Private Script Properties.
 * **PII Log Masking**: Do not print complete customer numbers/names in console logs or stdout logs. Use masked strings (e.g., `+91******7890`).
+
+---
+
+## 6. Permanent Zero-Cost & Low-Risk Rules
+1. **Zero-Cost-First**: Design for ₹0 software and infrastructure costs. Never purchase, subscribe, or call paid API endpoints without human approval.
+2. **Cloudonix Telephony Verification**: Treat Cloudonix outbound routing as paid. Do not execute campaign dialing until pricing/free tier parameters are verified.
+3. **Zero-Spend Gate**: Before triggering calling integrations, check the provider billing model, estimate batch cost, and prompt for human approval if > ₹0.
+4. **Mandatory Test Progression**: Never bulk dial. Progress incrementally: Local/Browser tests -> 1 Call -> 10 Calls -> 100 Calls (each transition requires explicit manual approval).
+5. **Dograh Integrity**: The local working Dograh environment (`C:\Users\user\dograh`) and running Docker volumes must remain untouched.
