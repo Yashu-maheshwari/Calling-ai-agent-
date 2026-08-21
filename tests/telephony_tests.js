@@ -176,16 +176,35 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'YES', 'VALID', '']);
     CodeGS.createCampaign('CAMP-01', 'Festival 2026', 'Greeting');
 
-    // Run when DRAFT -> Should log warning and do nothing
+    // 1. DRAFT -> blocked
+    mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'DRAFT';
+    mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
     CodeGS.runCampaignBatch('CAMP-01');
     assert.strictEqual(mockSS.getSheetByName('CALL_QUEUE').data[1][4], 'PENDING');
 
-    // Approve and Run
-    CodeGS.approveCampaign('CAMP-01');
+    // 2. approved -> accepted
+    mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'approved';
+    mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
     CodeGS.runCampaignBatch('CAMP-01');
+    assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
 
-    const queueStatus = mockSS.getSheetByName('CALL_QUEUE').data[1][4];
-    assert.ok(['COMPLETED', 'FAILED'].includes(queueStatus));
+    // 3. APPROVED -> accepted
+    mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'APPROVED';
+    mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
+    CodeGS.runCampaignBatch('CAMP-01');
+    assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
+
+    // 4. " APPROVED " -> accepted
+    mockSS.getSheetByName('CAMPAIGNS').data[1][3] = ' APPROVED ';
+    mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
+    CodeGS.runCampaignBatch('CAMP-01');
+    assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
+
+    // 5. REJECTED -> blocked
+    mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'REJECTED';
+    mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
+    CodeGS.runCampaignBatch('CAMP-01');
+    assert.strictEqual(mockSS.getSheetByName('CALL_QUEUE').data[1][4], 'PENDING');
   });
 
   it('should successfully complete a full 7,000-customer dry-run simulation', () => {

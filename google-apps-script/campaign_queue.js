@@ -73,7 +73,8 @@ class CampaignQueueEngine {
    */
   async processBatch(customers, approvalGateState = 'PENDING', currentTimeStr = null) {
     // 1. Check human approval gate
-    if (approvalGateState !== 'APPROVED') {
+    const normGate = String(approvalGateState).trim().toUpperCase();
+    if (normGate !== 'APPROVED') {
       return { status: 'PAUSED', message: 'Approval gate not set to APPROVED.', processedCount: 0 };
     }
 

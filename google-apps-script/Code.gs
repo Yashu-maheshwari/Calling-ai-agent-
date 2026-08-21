@@ -268,7 +268,8 @@ function runCampaignBatch(campaignId) {
   for (var j = 1; j < campData.length; j++) {
     if (campData[j][0] === campaignId) {
       var status = campData[j][3];
-      if (status === "APPROVED" || status === "RUNNING") {
+      var normStatus = String(status).trim().toUpperCase();
+      if (normStatus === "APPROVED" || normStatus === "RUNNING") {
         isApproved = true;
         campRowIdx = j + 1;
         campSheet.getRange(campRowIdx, 4).setValue("RUNNING");
@@ -427,6 +428,14 @@ function resetDryRun(campaignId) {
 }
 
 // Conditionally expose logic for Node environment testing
+function runTestCampaignCreation() {
+  createCampaign(
+    "TEST-RAKSHA-BANDHAN",
+    "TEST - AME Bazaar Raksha Bandhan",
+    "Namaste ji, main AME Bazaar ki taraf se bol raha hoon. Aapko aur aapke parivaar ko Raksha Bandhan ki bahut-bahut shubhkamnayein."
+  );
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     setupSheets: setupSheets,
