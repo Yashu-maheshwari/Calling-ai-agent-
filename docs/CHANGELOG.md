@@ -16,6 +16,7 @@
 - Conducted exhaustive audit of Dograh's architecture, APIs, data schemas, and workflows.
 - Created `docs/PORTABLE_ARCHITECTURE.md` establishing the design strategy for portability, migration, and Google Apps Script integration.
 - Created root-level `AGENTS.md` defining rules, constraints, and instructions for future AI coding agents.
+- Created `docs/CURRENT_DOGRAH_SNAPSHOT.md` capturing the read-only state of the active local Dograh installation.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

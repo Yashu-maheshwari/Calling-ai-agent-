@@ -11,4 +11,4 @@
 
 ## Immediate Next Action
 
-Implement the `initial_context` customization inside `dograh` repository (`api/routes/telephony.py`) to permit passing dynamic template variables during outbound test call triggers.
+Wait for next engineering ticket/instruction from user to proceed with database seeder configurations and script initialization.
