@@ -301,6 +301,23 @@ function runCampaignBatch(campaignId) {
   var queueData = queueSheet.getDataRange().getValues();
   var logSheet = ss.getSheetByName("CALL_LOG");
   
+  Logger.log("Diagnostic: CALL_QUEUE total rows in sheet: " + queueData.length);
+  var matchingCampaignFound = 0;
+  var eligibleRows = 0;
+  for (var temp = 1; temp < queueData.length; temp++) {
+    var rawQCampId = queueData[temp][1];
+    var rawQStatus = queueData[temp][4];
+    var rawQAttempts = Number(queueData[temp][5] || 0);
+    if (String(rawQCampId).trim() === String(campaignId).trim()) {
+      matchingCampaignFound++;
+      var normRawQStatus = String(rawQStatus).trim().toUpperCase();
+      if (normRawQStatus === "PENDING" || (normRawQStatus === "FAILED" && rawQAttempts < maxAttempts)) {
+        eligibleRows++;
+      }
+    }
+  }
+  Logger.log("Diagnostic: Matching campaign rows found: " + matchingCampaignFound + ", eligible rows to process: " + eligibleRows + ", batch size limit: " + batchSize);
+  
   var processed = 0;
   
   for (var k = 1; k < queueData.length; k++) {
@@ -308,9 +325,10 @@ function runCampaignBatch(campaignId) {
     
     var qCampaignId = queueData[k][1];
     var qStatus = queueData[k][4];
-    var attempts = Number(queueData[k][5]);
+    var attempts = Number(queueData[k][5] || 0);
     
-    if (qCampaignId === campaignId && (qStatus === "PENDING" || (qStatus === "FAILED" && attempts < maxAttempts))) {
+    var normQStatus = String(qStatus).trim().toUpperCase();
+    if (String(qCampaignId).trim() === String(campaignId).trim() && (normQStatus === "PENDING" || (normQStatus === "FAILED" && attempts < maxAttempts))) {
       var phone = queueData[k][3];
       var customerId = queueData[k][2];
       
