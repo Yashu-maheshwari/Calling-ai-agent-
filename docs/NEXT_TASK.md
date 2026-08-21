@@ -11,4 +11,4 @@
 
 ## Immediate Next Action
 
-Wait for next engineering ticket/instruction from user to proceed with database seeder configurations and script initialization.
+Wait for next engineering instruction from user to proceed with seed database configuration and SIP credentials mapping.

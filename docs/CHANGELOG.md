@@ -19,6 +19,7 @@
 - Created `docs/CURRENT_DOGRAH_SNAPSHOT.md` capturing the read-only state of the active local Dograh installation.
 - Created `docs/COST_AND_RISK_POLICY.md` establishing the Zero-Cost-First constraints, risk matrix, and progression gates.
 - Created `docs/FREE_TELEPHONY_FEASIBILITY.md` evaluating local/mobile telephony alternatives and cost/risk comparison.
+- Implemented the telephony-agnostic campaign queue layer including MockTelephonyAdapter, CampaignQueueEngine, json-schema validations, shell start/health scripts, and the Node.js test suite.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

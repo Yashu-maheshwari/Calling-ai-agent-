@@ -1,0 +1,23 @@
+{
+  "store_name": "AME Bazaar",
+  "owner": "Apparel Maheshwari Enterprises",
+  "location": {
+    "address": "Kirari, Delhi, India",
+    "pin_code": "110086",
+    "google_maps_trusted": true
+  },
+  "hours": {
+    "opening": "10:00 AM",
+    "closing": "08:00 PM",
+    "days": "Open every day"
+  },
+  "specialties": [
+    "Traditional ethnic wear (Sarees, Lehengas, Kurtas)",
+    "Modern clothing options for Men, Women, and Kids",
+    "Custom tailoring services for precise adjustments"
+  ],
+  "policy": {
+    "no_price_hallucinations": "If pricing is requested, tell the customer store details can be looked up or sent via WhatsApp.",
+    "no_unauthorized_offers": "Do not promise custom coupons, discounts, or stock guarantees unless checked with the store."
+  }
+}

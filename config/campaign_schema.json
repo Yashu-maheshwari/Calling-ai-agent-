@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CampaignQueueRow",
+  "description": "Definition of columns in the AME Bazaar Google Sheets Campaign Queue",
+  "type": "object",
+  "properties": {
+    "customer_id": {
+      "type": "string",
+      "description": "Unique database identifier for the customer"
+    },
+    "customer_name": {
+      "type": "string",
+      "description": "Full name of the customer"
+    },
+    "phone": {
+      "type": "string",
+      "pattern": "^\\+?[1-9]\\d{1,14}$",
+      "description": "Normalized E.164 phone number"
+    },
+    "campaign": {
+      "type": "string",
+      "description": "Identifier of the holiday/holiday greeting (e.g. Raksha Bandhan 2026)"
+    },
+    "greeting": {
+      "type": "string",
+      "description": "The exact script template text played to the customer"
+    },
+    "status": {
+      "type": "string",
+      "enum": ["PENDING", "QUEUED", "RUNNING", "COMPLETED", "FAILED", "SKIPPED", "PAUSED"],
+      "description": "Lifecycle state of the call request"
+    },
+    "attempts": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Count of calling attempts executed for this row"
+    },
+    "last_call_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO timestamp of the most recent dialing attempt"
+    },
+    "call_duration": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Calculated talk duration in seconds"
+    },
+    "call_result": {
+      "type": "string",
+      "description": "The final disposition outcomes returned from Dograh"
+    },
+    "error": {
+      "type": "string",
+      "description": "Error trace message if dialing failed"
+    }
+  },
+  "required": ["customer_id", "customer_name", "phone", "campaign", "greeting", "status"]
+}
