@@ -25,6 +25,7 @@
 - Updated `tests/telephony_tests.js` with Google Sheets and Apps Script mocks to run a 7,000-customer dry-run simulation locally.
 - Generated fake 10-customer dataset `tests/mock_customers_10.csv` for copy-pasting during interactive dry-run setups.
 - Conducted database scalability audit, ran local benchmarks up to 100,000 customers, and created `docs/CUSTOMER_SCALABILITY.md` mapping limits and migration gates.
+- Configured Google Apps Script CLI automated deployment using clasp and updated `docs/GOOGLE_APPS_SCRIPT_SETUP.md`.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

@@ -62,3 +62,32 @@ This document describes how to set up the campaign dashboard, queue manager, and
    * Run the `runCampaignBatch` function.
    * This will read pending entries from `CALL_QUEUE`, simulate calls instantly (mock durations, random outcomes), append logs to the `CALL_LOG` tab, and update campaign stats dynamically.
    * The process operates fully offline with ₹0 external API costs.
+
+---
+
+## Step 7: Automated CLI Deployment (Optional but Recommended)
+Instead of copy-pasting code, you can push changes directly from your terminal using `clasp`:
+
+1. **Enable Apps Script API**:
+   * Go to [Google Apps Script Settings](https://script.google.com/home/usersettings).
+   * Toggle **Google Apps Script API** to **ON**.
+2. **Configure Script ID**:
+   * In the Apps Script project editor, click the **Project Settings** (gear icon) on the left sidebar.
+   * Copy the **Script ID** (a long alphanumeric string).
+   * Open `.clasp.json` in the root of the repository and replace `YOUR_PROJECT_ID` with your actual Script ID:
+     ```json
+     {
+       "scriptId": "paste-your-script-id-here",
+       "rootDir": "./google-apps-script"
+     }
+     ```
+3. **Login and Push**:
+   * Open a terminal in the root of the project.
+   * Run the login command (requires a browser window for Google authentication approval):
+     ```bash
+     npm run clasp:login
+     ```
+   * Push the repository's `Code.gs` and `appsscript.json` files directly to Google Drive:
+     ```bash
+     npm run clasp:push
+     ```

@@ -30,3 +30,7 @@ yarn-error.log*
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Node dependencies & clasp credentials
+node_modules/
+.clasprc.json
