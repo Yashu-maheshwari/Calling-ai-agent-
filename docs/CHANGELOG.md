@@ -23,6 +23,7 @@
 - Created `google-apps-script/Code.gs` containing Sheets setup, phone validation, deduplication, human-in-the-loop approvals, and campaign dry-run execution.
 - Created `docs/GOOGLE_APPS_SCRIPT_SETUP.md` explaining Google Spreadsheet integration and script setup.
 - Updated `tests/telephony_tests.js` with Google Sheets and Apps Script mocks to run a 7,000-customer dry-run simulation locally.
+- Generated fake 10-customer dataset `tests/mock_customers_10.csv` for copy-pasting during interactive dry-run setups.
 
 ### [1.20.0] - 2026-08-08
 #### Removed
