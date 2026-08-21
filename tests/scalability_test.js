@@ -42,6 +42,9 @@ class MockSpreadsheet {
   constructor() {
     this.sheets = {};
   }
+  openById(id) {
+    return this;
+  }
   insertSheet(name) {
     this.sheets[name] = new MockSheet(name);
     return this.sheets[name];

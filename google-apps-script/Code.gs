@@ -5,7 +5,7 @@
 
 // Global config variables
 // Configurable Spreadsheet ID for standalone deployments
-var SPREADSHEET_ID = "YOUR_SPREADSHEET_ID_HERE";
+var SPREADSHEET_ID = "1ApE131sBz-cbHDdYAhoRjrubBuQS09GVkEA1Y7mESHU";
 
 /**
  * Returns the spreadsheet to operate on.
