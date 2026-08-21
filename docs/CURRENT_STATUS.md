@@ -125,6 +125,7 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Created `AGENTS.md` system handbook.
 - [x] Created `docs/CURRENT_DOGRAH_SNAPSHOT.md` snapshot of the current working Dograh environment.
 - [x] Created `docs/COST_AND_RISK_POLICY.md` mapping out the zero-cost rules and human-in-the-loop progression gates.
+- [x] Created `docs/FREE_TELEPHONY_FEASIBILITY.md` evaluating Android/SIM calling options and blocks.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).
