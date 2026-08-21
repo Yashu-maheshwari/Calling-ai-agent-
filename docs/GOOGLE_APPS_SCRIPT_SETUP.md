@@ -17,10 +17,17 @@ This document describes how to set up the campaign dashboard, queue manager, and
 
 ---
 
-## Step 3: Insert the Code
+## Step 3: Insert the Code & Configure Spreadsheet ID
 1. Delete any default code in the editor (e.g. `function myFunction() {}`).
 2. Copy the entire contents of [`Code.gs`](file:///D:/Projects/Calling-ai-agent-/google-apps-script/Code.gs) from this repository and paste it into the editor.
-3. Save the project (click the **Save** floppy icon or press `Ctrl + S`).
+3. **Configure Spreadsheet ID**:
+   * Copy the Spreadsheet ID from the URL of your Google Sheet:
+     `https://docs.google.com/spreadsheets/d/[SPREADSHEET_ID]/edit`
+   * In `Code.gs` at the top of the file, locate the `SPREADSHEET_ID` variable and replace `"YOUR_SPREADSHEET_ID_HERE"` with your actual Spreadsheet ID:
+     ```javascript
+     var SPREADSHEET_ID = "YOUR_SPREADSHEET_ID_HERE";
+     ```
+4. Save the project (click the **Save** floppy icon or press `Ctrl + S`).
 
 ---
 

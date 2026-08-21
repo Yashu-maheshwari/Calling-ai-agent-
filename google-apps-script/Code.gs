@@ -4,13 +4,27 @@
  */
 
 // Global config variables
+// Configurable Spreadsheet ID for standalone deployments
+var SPREADSHEET_ID = "YOUR_SPREADSHEET_ID_HERE";
+
+/**
+ * Returns the spreadsheet to operate on.
+ * Falls back to active spreadsheet if script is container-bound.
+ */
+function getSpreadsheet() {
+  if (SPREADSHEET_ID && SPREADSHEET_ID !== "YOUR_SPREADSHEET_ID_HERE") {
+    return SpreadsheetApp.openById(SPREADSHEET_ID);
+  }
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
 var DRY_RUN = true;
 
 /**
  * Creates and sets up the required sheets and headers.
  */
 function setupSheets() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   
   var sheets = {
     "CUSTOMERS": ["customer_id", "customer_name", "phone", "consent_status", "active", "validation_status", "error"],
@@ -66,7 +80,7 @@ function validateIndianMobile(phone) {
  * Validates all customer entries in the CUSTOMERS sheet.
  */
 function validateCustomers() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("CUSTOMERS");
   if (!sheet) return;
   
@@ -100,7 +114,7 @@ function validateCustomers() {
  * Detects and marks duplicates in the CUSTOMERS sheet.
  */
 function deduplicateCustomers() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("CUSTOMERS");
   if (!sheet) return;
   
@@ -125,7 +139,7 @@ function deduplicateCustomers() {
  * Creates a new campaign record and populates the CALL_QUEUE.
  */
 function createCampaign(campaignId, name, greeting) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   
   // 1. Add Campaign entry
   var compSheet = ss.getSheetByName("CAMPAIGNS");
@@ -183,7 +197,7 @@ function createCampaign(campaignId, name, greeting) {
  * Approves a campaign to enable execution.
  */
 function approveCampaign(campaignId) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("CAMPAIGNS");
   var data = sheet.getDataRange().getValues();
   
@@ -200,7 +214,7 @@ function approveCampaign(campaignId) {
  * Pauses a campaign batch.
  */
 function pauseCampaign(campaignId) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("CAMPAIGNS");
   var data = sheet.getDataRange().getValues();
   
@@ -216,7 +230,7 @@ function pauseCampaign(campaignId) {
  * Resumes a paused campaign.
  */
 function resumeCampaign(campaignId) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("CAMPAIGNS");
   var data = sheet.getDataRange().getValues();
   
@@ -232,7 +246,7 @@ function resumeCampaign(campaignId) {
  * Runs a single campaign batch using simulated mock adapter results.
  */
 function runCampaignBatch(campaignId) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   
   // Check settings
   var settingsSheet = ss.getSheetByName("SETTINGS");
@@ -335,7 +349,7 @@ function runCampaignBatch(campaignId) {
  * Computes campaign stats from call queue and updates the dashboard row.
  */
 function getCampaignStatus(campaignId) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   var queueSheet = ss.getSheetByName("CALL_QUEUE");
   var queueData = queueSheet.getDataRange().getValues();
   
@@ -372,7 +386,7 @@ function getCampaignStatus(campaignId) {
  * Reset campaign execution queue and logs for dry-run testing.
  */
 function resetDryRun(campaignId) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet();
   
   // 1. Reset Call Queue status
   var queueSheet = ss.getSheetByName("CALL_QUEUE");
