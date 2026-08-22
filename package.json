@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "AME Bazaar Outbound AI Calling Platform",
   "scripts": {
-    "test": "node tests/telephony_tests.js",
+    "test": "node tests/telephony_tests.js && node tests/provider_integration_tests.js",
     "benchmark": "node tests/scalability_test.js",
     "setup": "npm install",
     "clasp:login": "clasp login",
