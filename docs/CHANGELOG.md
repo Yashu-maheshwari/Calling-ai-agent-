@@ -37,6 +37,7 @@
 - Added regression test in `tests/telephony_tests.js` validating the modular adapter boundaries.
 - Integrated `DograhTelephonyAdapter` into the Google Apps Script execution flow and deployed changes via Clasp.
 - Configured dynamic adapter selection in `Code.js` reading from the Google Sheet configuration.
+- Resolved Google Apps Script SyntaxError caused by duplicate class declarations by moving Node test import bindings to the `global` namespace instead of global `var` variables.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

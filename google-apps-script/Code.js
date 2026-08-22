@@ -5,10 +5,10 @@
 
 // Node test imports
 if (typeof module !== 'undefined' && module.exports) {
-  var CampaignQueueEngine = require('./campaign_queue');
-  var adapters = require('./adapters');
-  var MockTelephonyAdapter = adapters.MockTelephonyAdapter;
-  var DograhTelephonyAdapter = adapters.DograhTelephonyAdapter;
+  global.CampaignQueueEngine = require('./campaign_queue');
+  const adapters = require('./adapters');
+  global.MockTelephonyAdapter = adapters.MockTelephonyAdapter;
+  global.DograhTelephonyAdapter = adapters.DograhTelephonyAdapter;
 }
 
 // Global config variables
