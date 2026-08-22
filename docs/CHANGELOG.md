@@ -38,6 +38,7 @@
 - Integrated `DograhTelephonyAdapter` into the Google Apps Script execution flow and deployed changes via Clasp.
 - Configured dynamic adapter selection in `Code.js` reading from the Google Sheet configuration.
 - Resolved Google Apps Script SyntaxError caused by duplicate class declarations by moving Node test import bindings to the `global` namespace instead of global `var` variables.
+- Added the `resetTestCampaignForRetest` utility function to safely reset the dry-run test campaign status to `APPROVED`, clear attempts/logs, and reset queue statuses.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

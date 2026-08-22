@@ -277,4 +277,43 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     assert.ok(customers[0].attempts === 1);
     assert.ok(customers[1].attempts === 1);
   });
+
+  it('should reset the test campaign TEST-RAKSHA-BANDHAN to APPROVED and clear queue', async () => {
+    // Setup test customers
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
+    for (let i = 1; i <= 10; i++) {
+      custSheet.appendRow([`C-${i}`, `Customer_${i}`, `99999${String(i).padStart(5, '0')}`, 'YES', 'YES', 'VALID', '']);
+    }
+
+    // Setup test campaign
+    CodeGS.createCampaign("TEST-RAKSHA-BANDHAN", "TEST - AME Bazaar", "Greeting");
+    
+    // Set completed counts and update status
+    mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'COMPLETED';
+    mockSS.getSheetByName('CAMPAIGNS').data[1][7] = 10;
+    
+    // Add dummy values to queue & log
+    for (let i = 1; i <= 10; i++) {
+      mockSS.getSheetByName('CALL_QUEUE').data[i][4] = 'COMPLETED';
+      mockSS.getSheetByName('CALL_QUEUE').data[i][5] = 1;
+    }
+    mockSS.getSheetByName('CALL_LOG').appendRow([new Date().toISOString(), 'TEST-RAKSHA-BANDHAN', '1', 'SUCCESS', 15, 'completed', '']);
+
+    // Perform reset
+    CodeGS.resetTestCampaignForRetest();
+
+    const campRow = mockSS.getSheetByName('CAMPAIGNS').data[1];
+    assert.strictEqual(campRow[3], 'APPROVED');
+    assert.strictEqual(campRow[7], 0);
+    assert.strictEqual(campRow[8], 0);
+    assert.strictEqual(campRow[9], 10);
+
+    const queueRow = mockSS.getSheetByName('CALL_QUEUE').data[1];
+    assert.strictEqual(queueRow[4], 'PENDING');
+    assert.strictEqual(queueRow[5], 0);
+    
+    const logs = mockSS.getSheetByName('CALL_LOG').data;
+    const matchingLogs = logs.filter(row => row[1] === 'TEST-RAKSHA-BANDHAN');
+    assert.strictEqual(matchingLogs.length, 0);
+  });
 });

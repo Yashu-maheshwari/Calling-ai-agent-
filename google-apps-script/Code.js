@@ -318,6 +318,21 @@ function resetDryRun(campaignId) {
   }
 }
 
+function resetTestCampaignForRetest() {
+  resetDryRun("TEST-RAKSHA-BANDHAN");
+  
+  var ss = getSpreadsheet();
+  var campSheet = ss.getSheetByName("CAMPAIGNS");
+  var campData = campSheet.getDataRange().getValues();
+  for (var k = 1; k < campData.length; k++) {
+    if (campData[k][0] === "TEST-RAKSHA-BANDHAN") {
+      campSheet.getRange(k + 1, 4).setValue("APPROVED");
+      campSheet.getRange(k + 1, 10).setValue(10);
+      break;
+    }
+  }
+}
+
 function runTestCampaignCreation() {
   createCampaign("TEST-RAKSHA-BANDHAN", "TEST - AME Bazaar Raksha Bandhan", "Namaste ji, main AME Bazaar ki taraf se bol raha hoon. Aapko aur aapke parivaar ko Raksha Bandhan ki bahut-bahut shubhkamnayein.");
 }
@@ -336,6 +351,7 @@ if (typeof module !== 'undefined' && module.exports) {
     runCampaignBatch: runCampaignBatch,
     getCampaignStatus: getCampaignStatus,
     resetDryRun: resetDryRun,
+    resetTestCampaignForRetest: resetTestCampaignForRetest,
     readScriptProperty: readScriptProperty
   };
 }
