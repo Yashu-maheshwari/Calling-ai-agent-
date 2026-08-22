@@ -26,6 +26,12 @@
 - Generated fake 10-customer dataset `tests/mock_customers_10.csv` for copy-pasting during interactive dry-run setups.
 - Conducted database scalability audit, ran local benchmarks up to 100,000 customers, and created `docs/CUSTOMER_SCALABILITY.md` mapping limits and migration gates.
 - Configured Google Apps Script CLI automated deployment using clasp and updated `docs/GOOGLE_APPS_SCRIPT_SETUP.md`.
+- Implemented case-insensitive and whitespace-safe normalization for campaign status and queue matching checks.
+- Cleaned up local script naming duplication by replacing `Code.gs` with `Code.js` (clasp standard) and updating require references in test frameworks.
+- Implemented active campaign ID fallback parameters and detailed diagnostic logging for Google Apps Script editor runs.
+- Booted Dograh's docker container stack and confirmed local health checks on port 8000.
+- Registered development API key (`dgr_devsecretkeyforamebazaarcallingagentos12`) and default caller-ID (+15555555555) in the local database.
+- Initiated the first successful outbound test call via the Cloudonix gateway API to target mobile number `+919953569533`.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

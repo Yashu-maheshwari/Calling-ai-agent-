@@ -58,8 +58,8 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Implement Engineering Ticket #013: Design and implement the WooCommerce Category Experience (PLP) including custom Category Heroes, horizontal Quick Filters chips, side-by-side attributes filtering sidebars, loop cards with image hovers and trust overlays, and interactive empty states.
 # CURRENT_STATUS.md - Project State
 
-- **Last Updated:** 2026-08-08
-- **Version:** 1.20.0
+- **Last Updated:** 2026-08-22
+- **Version:** 1.21.0
 - **Owner:** AME Bazaar AI OS Core
 - **Purpose:** Tracks the live state, active milestone, task lists, and blocker status for the AME Bazaar Digital Platform.
 - **Dependencies:** docs/MASTER_PLAN.md
@@ -132,6 +132,11 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Generated fake 10-customer dataset `tests/mock_customers_10.csv` and documented execution guidelines for interactive dry-run.
 - [x] Conducted database scalability audit, ran local benchmarks up to 100,000 customers, and created `docs/CUSTOMER_SCALABILITY.md` mapping limits and migration gates.
 - [x] Configured Google Apps Script CLI deployment using `clasp` (installed dependencies, created appsscript.json manifest, .clasp.json template, and updated setup guide).
+- [x] Fixed campaign status and queue checks to be case-insensitive and whitespace-safe.
+- [x] Resolved remote file duplication by standardizing on `Code.js` and running cleanup.
+- [x] Started local Dograh container services and verified API response.
+- [x] Registered local development API key and default caller-ID in Postgres container.
+- [x] Placed first successful outbound test call via Dograh API to mobile `+919953569533`.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).
