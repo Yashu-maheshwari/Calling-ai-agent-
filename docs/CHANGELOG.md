@@ -39,6 +39,7 @@
 - Configured dynamic adapter selection in `Code.js` reading from the Google Sheet configuration.
 - Resolved Google Apps Script SyntaxError caused by duplicate class declarations by moving Node test import bindings to the `global` namespace instead of global `var` variables.
 - Added the `resetTestCampaignForRetest` utility function to safely reset the dry-run test campaign status to `APPROVED`, clear attempts/logs, and reset queue statuses.
+- Attached the processed `AME_Bazaar_AI_Knowledge_Base.md` document UUID to the `startCall` and `agentNode` configuration data of the Workflow ID 1 draft definition in the database.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

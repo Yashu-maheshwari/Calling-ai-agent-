@@ -145,6 +145,7 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Deployed the unified campaign system to Google Apps Script.
 - [x] Fixed syntax redeclaration error in Google Apps Script by using `global` scope mapping for Node-only imports.
 - [x] Added `resetTestCampaignForRetest` function and verified with unit tests.
+- [x] Attached the master knowledge base document UUID to the Workflow ID 1 draft configuration in Postgres.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).
