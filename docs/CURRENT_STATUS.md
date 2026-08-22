@@ -141,6 +141,8 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Refreshed API runtime cached URL and verified status callback endpoint readiness.
 - [x] Created `DograhTelephonyAdapter` to support provider-swappable integrations.
 - [x] Added unit tests for modular adapter mapping and verified all tests pass.
+- [x] Integrated `DograhTelephonyAdapter` and `CampaignQueueEngine` into `Code.js`.
+- [x] Deployed the unified campaign system to Google Apps Script.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).

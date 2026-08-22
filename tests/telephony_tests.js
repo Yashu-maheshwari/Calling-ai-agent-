@@ -171,7 +171,7 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     assert.strictEqual(queueData[1][4], 'PENDING');
   });
 
-  it('should process campaign runs only when status is APPROVED/RUNNING', () => {
+  it('should process campaign runs only when status is APPROVED/RUNNING', async () => {
     const custSheet = mockSS.getSheetByName('CUSTOMERS');
     custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'YES', 'VALID', '']);
     CodeGS.createCampaign('CAMP-01', 'Festival 2026', 'Greeting');
@@ -179,35 +179,35 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     // 1. DRAFT -> blocked
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'DRAFT';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
-    CodeGS.runCampaignBatch('CAMP-01');
+    await CodeGS.runCampaignBatch('CAMP-01');
     assert.strictEqual(mockSS.getSheetByName('CALL_QUEUE').data[1][4], 'PENDING');
 
     // 2. approved -> accepted
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'approved';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
-    CodeGS.runCampaignBatch('CAMP-01');
+    await CodeGS.runCampaignBatch('CAMP-01');
     assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
 
     // 3. APPROVED -> accepted
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'APPROVED';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
-    CodeGS.runCampaignBatch('CAMP-01');
+    await CodeGS.runCampaignBatch('CAMP-01');
     assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
 
     // 4. " APPROVED " -> accepted
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = ' APPROVED ';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
-    CodeGS.runCampaignBatch('CAMP-01');
+    await CodeGS.runCampaignBatch('CAMP-01');
     assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
 
     // 5. REJECTED -> blocked
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'REJECTED';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
-    CodeGS.runCampaignBatch('CAMP-01');
+    await CodeGS.runCampaignBatch('CAMP-01');
     assert.strictEqual(mockSS.getSheetByName('CALL_QUEUE').data[1][4], 'PENDING');
   });
 
-  it('should successfully complete a full 7,000-customer dry-run simulation', () => {
+  it('should successfully complete a full 7,000-customer dry-run simulation', async () => {
     const custSheet = mockSS.getSheetByName('CUSTOMERS');
     
     // 1. Generate 7,000 customers
@@ -243,7 +243,7 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
 
     // 5. Execute Campaign Batch
     const start = Date.now();
-    CodeGS.runCampaignBatch('CAMP-7K');
+    await CodeGS.runCampaignBatch('CAMP-7K');
     const end = Date.now();
 
     const campRow = mockSS.getSheetByName('CAMPAIGNS').data[1];

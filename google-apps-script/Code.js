@@ -3,6 +3,14 @@
  * This file is designed for Google Apps Script.
  */
 
+// Node test imports
+if (typeof module !== 'undefined' && module.exports) {
+  var CampaignQueueEngine = require('./campaign_queue');
+  var adapters = require('./adapters');
+  var MockTelephonyAdapter = adapters.MockTelephonyAdapter;
+  var DograhTelephonyAdapter = adapters.DograhTelephonyAdapter;
+}
+
 // Global config variables
 // Configurable Spreadsheet ID for standalone deployments
 var SPREADSHEET_ID = "1ApE131sBz-cbHDdYAhoRjrubBuQS09GVkEA1Y7mESHU";
@@ -245,7 +253,7 @@ function resumeCampaign(campaignId) {
 /**
  * Runs a single campaign batch using simulated mock adapter results.
  */
-function runCampaignBatch(campaignId) {
+async function runCampaignBatch(campaignId) {
   var ss = getSpreadsheet();
   
   // Check settings
@@ -275,6 +283,7 @@ function runCampaignBatch(campaignId) {
   // Verify Campaign is APPROVED/RUNNING
   var isApproved = false;
   var campRowIdx = -1;
+  var greeting = "";
   
   for (var j = 1; j < campData.length; j++) {
     var rawCampId = campData[j][0];
@@ -286,6 +295,7 @@ function runCampaignBatch(campaignId) {
       if (normStatus === "APPROVED" || normStatus === "RUNNING") {
         isApproved = true;
         campRowIdx = j + 1;
+        greeting = campData[j][2];
         campSheet.getRange(campRowIdx, 4).setValue("RUNNING");
       }
       break;
@@ -304,6 +314,9 @@ function runCampaignBatch(campaignId) {
   Logger.log("Diagnostic: CALL_QUEUE total rows in sheet: " + queueData.length);
   var matchingCampaignFound = 0;
   var eligibleRows = 0;
+  
+  var customers = [];
+  
   for (var temp = 1; temp < queueData.length; temp++) {
     var rawQCampId = queueData[temp][1];
     var rawQStatus = queueData[temp][4];
@@ -313,64 +326,80 @@ function runCampaignBatch(campaignId) {
       var normRawQStatus = String(rawQStatus).trim().toUpperCase();
       if (normRawQStatus === "PENDING" || (normRawQStatus === "FAILED" && rawQAttempts < maxAttempts)) {
         eligibleRows++;
+        customers.push({
+          id: queueData[temp][2], // customer_id
+          phone: queueData[temp][3],
+          customer_name: "Customer " + queueData[temp][2],
+          greeting: greeting,
+          status: normRawQStatus,
+          attempts: rawQAttempts,
+          call_duration: 0,
+          call_result: "",
+          error: "",
+          rowIndex: temp + 1
+        });
       }
     }
   }
   Logger.log("Diagnostic: Matching campaign rows found: " + matchingCampaignFound + ", eligible rows to process: " + eligibleRows + ", batch size limit: " + batchSize);
   
-  var processed = 0;
+  // Choose dynamic adapter
+  var isDryRun = String(settings["dry_run"] || DRY_RUN).trim().toLowerCase() === "true";
+  var adapter;
   
-  for (var k = 1; k < queueData.length; k++) {
-    if (processed >= batchSize) break;
+  if (isDryRun) {
+    adapter = new MockTelephonyAdapter();
+    Logger.log("Diagnostic: Using MockTelephonyAdapter for dry-run mode.");
+  } else {
+    var apiEndpoint = settings["dograh_api_endpoint"];
+    var apiKey = settings["dograh_api_key"];
+    var workflowId = Number(settings["workflow_id"] || 1);
     
-    var qCampaignId = queueData[k][1];
-    var qStatus = queueData[k][4];
-    var attempts = Number(queueData[k][5] || 0);
+    if (!apiEndpoint || !apiKey) {
+      Logger.log("Error: dograh_api_endpoint and dograh_api_key must be configured in SETTINGS for live calling.");
+      return;
+    }
     
-    var normQStatus = String(qStatus).trim().toUpperCase();
-    if (String(qCampaignId).trim() === String(campaignId).trim() && (normQStatus === "PENDING" || (normQStatus === "FAILED" && attempts < maxAttempts))) {
-      var phone = queueData[k][3];
-      var customerId = queueData[k][2];
-      
-      // Simulate/Dry Run calling
-      var callResult = "completed";
-      var duration = 0;
-      var error = "";
-      
-      var roll = Math.random();
-      if (roll < 0.70) {
-        callResult = "completed";
-        duration = Math.floor(Math.random() * 50) + 10;
-      } else if (roll < 0.85) {
-        callResult = "no-answer";
-        duration = 0;
-      } else if (roll < 0.95) {
-        callResult = "busy";
-        duration = 0;
-      } else {
-        callResult = "voicemail";
-        duration = 15;
-      }
+    adapter = new DograhTelephonyAdapter({
+      apiEndpoint: apiEndpoint,
+      apiKey: apiKey,
+      workflowId: workflowId
+    });
+    Logger.log("Diagnostic: Using DograhTelephonyAdapter for live API mode.");
+  }
+  
+  var queueEngine = new CampaignQueueEngine(adapter, {
+    maxAttempts: maxAttempts,
+    batchSize: batchSize,
+    gapBetweenCallsMs: 0
+  });
+  
+  // Process the batch
+  await queueEngine.processBatch(customers, "APPROVED");
+  
+  // Write the results back to Google Sheets
+  for (var k = 0; k < customers.length; k++) {
+    var customer = customers[k];
+    if (customer.status === "COMPLETED" || customer.status === "FAILED") {
+      var row = customer.rowIndex;
       
       // Update queue details
-      queueSheet.getRange(k + 1, 5).setValue(callResult === "completed" ? "COMPLETED" : "FAILED");
-      queueSheet.getRange(k + 1, 6).setValue(attempts + 1);
-      queueSheet.getRange(k + 1, 7).setValue(new Date().toISOString());
-      queueSheet.getRange(k + 1, 9).setValue(callResult);
-      queueSheet.getRange(k + 1, 10).setValue(callResult === "completed" ? "" : "Simulated call failure");
+      queueSheet.getRange(row, 5).setValue(customer.status);
+      queueSheet.getRange(row, 6).setValue(customer.attempts);
+      queueSheet.getRange(row, 7).setValue(new Date().toISOString());
+      queueSheet.getRange(row, 9).setValue(customer.call_result || "error");
+      queueSheet.getRange(row, 10).setValue(customer.error || "");
       
       // Log entries
       logSheet.appendRow([
         new Date().toISOString(),
         campaignId,
-        customerId,
-        callResult === "completed" ? "SUCCESS" : "FAILED",
-        duration,
-        callResult,
-        callResult === "completed" ? "" : "Simulated call failure"
+        customer.id,
+        customer.status === "COMPLETED" ? "SUCCESS" : "FAILED",
+        customer.call_duration || 0,
+        customer.call_result || "error",
+        customer.error || ""
       ]);
-      
-      processed++;
     }
   }
   

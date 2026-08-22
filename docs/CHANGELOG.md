@@ -35,6 +35,8 @@
 - Restored and uncommented the Cloudonix HTTP status-callback integration inside `provider.py` to enable status callbacks and call-progression tracking for unanswered/busy/failed calls.
 - Created `DograhTelephonyAdapter` implementing the abstract `TelephonyAdapter` interface to make calling gateways provider-swappable.
 - Added regression test in `tests/telephony_tests.js` validating the modular adapter boundaries.
+- Integrated `DograhTelephonyAdapter` into the Google Apps Script execution flow and deployed changes via Clasp.
+- Configured dynamic adapter selection in `Code.js` reading from the Google Sheet configuration.
 
 ### [1.20.0] - 2026-08-08
 #### Removed
