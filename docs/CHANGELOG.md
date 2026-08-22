@@ -33,6 +33,8 @@
 - Registered local development API key and default caller-ID in Postgres container.
 - Initiated the first successful outbound test call via the Cloudonix gateway API to target mobile number `+919953569533`.
 - Restored and uncommented the Cloudonix HTTP status-callback integration inside `provider.py` to enable status callbacks and call-progression tracking for unanswered/busy/failed calls.
+- Created `DograhTelephonyAdapter` implementing the abstract `TelephonyAdapter` interface to make calling gateways provider-swappable.
+- Added regression test in `tests/telephony_tests.js` validating the modular adapter boundaries.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

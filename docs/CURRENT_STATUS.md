@@ -139,6 +139,8 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Placed first successful outbound test call via Dograh API to mobile `+919953569533`.
 - [x] Restored and uncommented Cloudonix status callbacks in `provider.py`.
 - [x] Refreshed API runtime cached URL and verified status callback endpoint readiness.
+- [x] Created `DograhTelephonyAdapter` to support provider-swappable integrations.
+- [x] Added unit tests for modular adapter mapping and verified all tests pass.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).

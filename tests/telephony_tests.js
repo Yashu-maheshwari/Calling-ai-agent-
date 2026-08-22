@@ -254,4 +254,27 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
 
     console.log(`\n  >> Sheets Campaign Dry-Run (7,000 rows) completed in: ${(end - start) / 1000}s`);
   });
+
+  it('should process batch queue using TelephonyAdapter abstraction', async () => {
+    const mockAdapter = new MockTelephonyAdapter();
+    const queueEngine = new CampaignQueueEngine(mockAdapter, {
+      maxAttempts: 3,
+      batchSize: 5,
+      gapBetweenCallsMs: 0
+    });
+
+    const customers = [
+      { id: '1', phone: '9999988888', customer_name: 'Rahul', greeting: 'Hi', status: 'PENDING', attempts: 0 },
+      { id: '2', phone: '8888877777', customer_name: 'Amit', greeting: 'Hello', status: 'PENDING', attempts: 0 }
+    ];
+
+    const result = await queueEngine.processBatch(customers, 'APPROVED');
+    assert.strictEqual(result.status, 'RUNNING');
+    assert.strictEqual(result.processedCount, 2);
+
+    assert.ok(customers[0].status === 'COMPLETED' || customers[0].status === 'FAILED');
+    assert.ok(customers[1].status === 'COMPLETED' || customers[1].status === 'FAILED');
+    assert.ok(customers[0].attempts === 1);
+    assert.ok(customers[1].attempts === 1);
+  });
 });
