@@ -1,6 +1,6 @@
 /**
  * TelephonyAdapter Interface
- * Defines the contract that all telephony gateway adapters must implement.
+ * Provider-neutral contract shared by Mock and Dograh adapters.
  */
 class TelephonyAdapter {
   constructor() {
@@ -9,27 +9,12 @@ class TelephonyAdapter {
     }
   }
 
-  async initiateCall(phone, context) {
-    throw new Error("Method 'initiateCall()' must be implemented.");
-  }
-
-  async getCallStatus(runId) {
-    throw new Error("Method 'getCallStatus()' must be implemented.");
-  }
-
-  async getCallResult(runId) {
-    throw new Error("Method 'getCallResult()' must be implemented.");
-  }
-
-  async hangupCall(runId) {
-    throw new Error("Method 'hangupCall()' must be implemented.");
-  }
+  async initiateCall(phone, context) { throw new Error("Method 'initiateCall()' must be implemented."); }
+  async getCallStatus(runId) { throw new Error("Method 'getCallStatus()' must be implemented."); }
+  async getCallResult(runId) { throw new Error("Method 'getCallResult()' must be implemented."); }
+  async hangupCall(runId) { throw new Error("Method 'hangupCall()' must be implemented."); }
 }
 
-/**
- * MockTelephonyAdapter
- * Simulates call sessions and returns mock results instantly for dry-runs.
- */
 class MockTelephonyAdapter extends TelephonyAdapter {
   constructor() {
     super();
@@ -41,141 +26,109 @@ class MockTelephonyAdapter extends TelephonyAdapter {
     const roll = Math.random();
     let result = 'completed';
     let duration = 0;
-
     if (roll < 0.70) {
-      result = 'completed';
       duration = Math.floor(Math.random() * 50) + 10;
     } else if (roll < 0.85) {
       result = 'no-answer';
-      duration = 0;
     } else if (roll < 0.95) {
       result = 'busy';
-      duration = 0;
     } else {
       result = 'voicemail';
       duration = 15;
     }
-
     this.calls.set(runId, { phone, context, isCompleted: true, result, duration });
     return runId;
   }
 
   async getCallStatus(runId) {
     const call = this.calls.get(runId);
-    if (!call) return true;
-    return call.isCompleted;
+    return !call || call.isCompleted;
   }
 
   async getCallResult(runId) {
     const call = this.calls.get(runId);
-    if (!call) {
-      return { call_duration: 0, call_result: 'error', error: 'Session not found' };
-    }
+    if (!call) return { call_duration: 0, call_result: 'error', error: 'Session not found' };
     return { call_duration: call.duration, call_result: call.result };
   }
 
   async hangupCall(runId) {
     const call = this.calls.get(runId);
-    if (call) {
-      call.isCompleted = true;
-      call.result = 'user_hangup';
-    }
+    if (call) { call.isCompleted = true; call.result = 'user_hangup'; }
     return true;
   }
 }
 
-/**
- * DograhTelephonyAdapter
- * Implementation of TelephonyAdapter for Dograh / Cloudonix API Gateway.
- */
 class DograhTelephonyAdapter extends TelephonyAdapter {
   constructor(config = {}) {
     super();
-    this.apiEndpoint = config.apiEndpoint || 'http://localhost:8000';
+    this.apiEndpoint = String(config.apiEndpoint || '').replace(/\/$/, '');
     this.apiKey = config.apiKey;
     this.workflowId = config.workflowId || 1;
-
-    if (!this.apiKey) {
-      throw new Error("API Key (apiKey) is required for DograhTelephonyAdapter");
-    }
+    if (!this.apiEndpoint) throw new Error('Dograh API endpoint is required');
+    if (!this.apiKey) throw new Error('Dograh API key is required');
   }
 
   async initiateCall(phone, context) {
     const url = `${this.apiEndpoint}/api/v1/telephony/initiate-call`;
-    const payload = {
-      workflow_id: this.workflowId,
-      phone_number: phone
-    };
+    const payload = { workflow_id: this.workflowId, phone_number: phone };
 
     if (typeof UrlFetchApp !== 'undefined') {
-      // Google Apps Script runtime environment
-      const options = {
-        method: 'post',
-        contentType: 'application/json',
-        headers: {
-          'X-API-Key': this.apiKey
-        },
-        payload: JSON.stringify(payload),
-        muteHttpExceptions: true
-      };
-      const response = UrlFetchApp.fetch(url, options);
+      let response;
+      try {
+        response = UrlFetchApp.fetch(url, {
+          method: 'post',
+          contentType: 'application/json',
+          headers: { 'X-API-Key': this.apiKey },
+          payload: JSON.stringify(payload),
+          muteHttpExceptions: true
+        });
+      } catch (err) {
+        throw new Error('Dograh request failed: ' + sanitizeProviderError(err && err.message ? err.message : err));
+      }
+
       const code = response.getResponseCode();
-      const text = response.getContentText();
-      
-      if (code !== 200) {
-        throw new Error("Dograh API returned HTTP " + code + ": " + text);
-      }
-      
-      const data = JSON.parse(text);
-      const match = data.message.match(/run name (WR-TEL-OUT-\d+)/);
-      if (!match) {
-        throw new Error("Unexpected response message format: " + data.message);
-      }
-      return match[1];
-    } else {
-      // Node.js/Test environment
-      const fetch = global.fetch || require('node-fetch');
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': this.apiKey
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (!response.ok) {
-        const text = await response.text();
-        throw new Error(`Dograh API returned HTTP ${response.status}: ${text}`);
+      const text = response.getContentText() || '';
+      if (code < 200 || code >= 300) {
+        throw new Error('Dograh API returned HTTP ' + code + ': ' + sanitizeProviderError(text));
       }
 
-      const data = await response.json();
-      const match = data.message.match(/run name (WR-TEL-OUT-\d+)/);
-      if (!match) {
-        throw new Error(`Unexpected initiate-call response message format: ${data.message}`);
-      }
+      let data;
+      try { data = JSON.parse(text); } catch (err) { throw new Error('Dograh API returned invalid JSON'); }
+      const message = String(data.message || '');
+      const match = message.match(/run name (WR-TEL-OUT-\d+)/i);
+      if (!match) throw new Error('Unexpected Dograh initiate-call response');
       return match[1];
     }
+
+    const fetch = global.fetch || require('node-fetch');
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-Key': this.apiKey },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+      throw new Error(`Dograh API returned HTTP ${response.status}: ${sanitizeProviderError(await response.text())}`);
+    }
+    let data;
+    try { data = await response.json(); } catch (err) { throw new Error('Dograh API returned invalid JSON'); }
+    const message = String(data.message || '');
+    const match = message.match(/run name (WR-TEL-OUT-\d+)/i);
+    if (!match) throw new Error('Unexpected Dograh initiate-call response');
+    return match[1];
   }
 
-  async getCallStatus(runId) {
-    return true;
-  }
-
-  async getCallResult(runId) {
-    return { call_duration: 0, call_result: 'completed' };
-  }
-
-  async hangupCall(runId) {
-    return true;
-  }
+  async getCallStatus(runId) { return true; }
+  async getCallResult(runId) { return { call_duration: 0, call_result: 'completed' }; }
+  async hangupCall(runId) { return true; }
 }
 
-// Module exports for Node.js test environment
+function sanitizeProviderError(value) {
+  let text = String(value || '');
+  text = text.replace(/Bearer\s+[^\s]+/gi, 'Bearer [REDACTED]');
+  text = text.replace(/(api[-_]?key|authorization|token|secret)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED]');
+  return text.substring(0, 500);
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {
-    TelephonyAdapter,
-    MockTelephonyAdapter,
-    DograhTelephonyAdapter
-  };
+  module.exports = { TelephonyAdapter, MockTelephonyAdapter, DograhTelephonyAdapter, sanitizeProviderError };
 }
