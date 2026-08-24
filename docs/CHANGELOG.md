@@ -40,6 +40,8 @@
 - Resolved Google Apps Script SyntaxError caused by duplicate class declarations by moving Node test import bindings to the `global` namespace instead of global `var` variables.
 - Added the `resetTestCampaignForRetest` utility function to safely reset the dry-run test campaign status to `APPROVED`, clear attempts/logs, and reset queue statuses.
 - Attached the processed `AME_Bazaar_AI_Knowledge_Base.md` document UUID to the `startCall` and `agentNode` configuration data of the Workflow ID 1 draft definition in the database.
+- Created Postgres database SQL dump, environment settings backups, and workflow JSON schema files to preserve all project data.
+- Deployed all backup assets securely to the remote GitHub repository main branch.
 
 ### [1.20.0] - 2026-08-08
 #### Removed
