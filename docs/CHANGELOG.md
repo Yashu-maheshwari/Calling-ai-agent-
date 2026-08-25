@@ -44,6 +44,7 @@
 - Deployed all backup assets securely to the remote GitHub repository main branch.
 - Created `deploy_aws.sh` script to automate AWS Ubuntu EC2 provisioning and database restoration.
 - Installed the official AWS CLI V2 for Windows in per-user AppData directory.
+- Restored the database backup to the AWS Postgres container after cleaning the default public schema, and verified the successful loading of Workflow #1, draft and published configurations, API keys, and knowledge base document references.
 
 ### [1.20.0] - 2026-08-08
 #### Removed
