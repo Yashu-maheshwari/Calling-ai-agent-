@@ -43,6 +43,7 @@
 - Created Postgres database SQL dump, environment settings backups, and workflow JSON schema files to preserve all project data.
 - Deployed all backup assets securely to the remote GitHub repository main branch.
 - Created `deploy_aws.sh` script to automate AWS Ubuntu EC2 provisioning and database restoration.
+- Installed the official AWS CLI V2 for Windows in per-user AppData directory.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

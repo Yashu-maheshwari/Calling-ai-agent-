@@ -148,6 +148,7 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Attached the master knowledge base document UUID to the Workflow ID 1 draft configuration in Postgres.
 - [x] Generated database SQL dump and environmental configuration backups and pushed to GitHub.
 - [x] Implemented `deploy_aws.sh` to automate AWS VM setup and SQL database restoration.
+- [x] Installed official AWS CLI V2 on Windows local machine.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).
