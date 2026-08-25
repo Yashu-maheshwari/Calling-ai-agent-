@@ -42,6 +42,7 @@
 - Attached the processed `AME_Bazaar_AI_Knowledge_Base.md` document UUID to the `startCall` and `agentNode` configuration data of the Workflow ID 1 draft definition in the database.
 - Created Postgres database SQL dump, environment settings backups, and workflow JSON schema files to preserve all project data.
 - Deployed all backup assets securely to the remote GitHub repository main branch.
+- Created `deploy_aws.sh` script to automate AWS Ubuntu EC2 provisioning and database restoration.
 
 ### [1.20.0] - 2026-08-08
 #### Removed
