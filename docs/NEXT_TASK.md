@@ -11,4 +11,4 @@
 
 ## Immediate Next Action
 
-Wait for next instruction to connect the live campaign engine directly to the local Dograh API gateway for full multi-contact batch calling.
+Wait for next instruction to switch production traffic to the new AWS environment.
