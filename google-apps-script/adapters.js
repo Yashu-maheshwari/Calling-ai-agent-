@@ -69,8 +69,15 @@ class DograhTelephonyAdapter extends TelephonyAdapter {
   }
 
   async initiateCall(phone, context) {
+    if (phone === null || phone === undefined) throw new Error('Phone number is null or undefined');
+    const phoneStr = String(phone).trim();
+    if (!phoneStr) throw new Error('Phone number cannot be blank');
+
     const url = `${this.apiEndpoint}/api/v1/telephony/initiate-call`;
-    const payload = { workflow_id: this.workflowId, phone_number: phone };
+    const payload = { 
+      workflow_id: Number(this.workflowId), 
+      phone_number: phoneStr 
+    };
 
     if (typeof UrlFetchApp !== 'undefined') {
       let response;

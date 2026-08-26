@@ -21,7 +21,7 @@ function getSpreadsheet() {
   return SpreadsheetApp.getActiveSpreadsheet();
 }
 
-var DRY_RUN = false;
+var DRY_RUN = true;
 
 function setupSheets() {
   var ss = getSpreadsheet();
@@ -194,7 +194,18 @@ async function runCampaignBatch(campaignId) {
     if (!campaignId && campData.length > 1) campaignId = campData[campData.length - 1][0];
 
     var maxAttempts = Number(settings["max_attempts"] || 3);
-    var batchSize = Number(settings["batch_size"] || 10);
+    if (isNaN(maxAttempts) || maxAttempts <= 0) maxAttempts = 3;
+
+    var rawBatch = settings["batch_size"];
+    var batchSize = 10; // safe default
+    if (rawBatch !== undefined && rawBatch !== null) {
+      var parsedBatch = parseInt(String(rawBatch).trim(), 10);
+      if (!isNaN(parsedBatch) && parsedBatch > 0) {
+        batchSize = parsedBatch;
+      }
+    }
+    if (typeof Logger !== 'undefined') Logger.log("Resolved batch_size at runtime: " + batchSize);
+
     var isApproved = false;
     var campRowIdx = -1;
     var greeting = "";
@@ -277,6 +288,7 @@ async function runCampaignBatch(campaignId) {
     }
 
     getCampaignStatus(campaignId);
+    if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
     return { status: "RUNNING", provider: DRY_RUN ? "MOCK" : "DOGRAH", dryRun: DRY_RUN, processed: customers.length };
   } finally {
     if (lock && typeof LockService !== 'undefined') {
@@ -337,6 +349,7 @@ function resetDryRun(campaignId) {
       break;
     }
   }
+  if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
 }
 
 function resetTestCampaignForRetest() {
@@ -352,6 +365,7 @@ function resetTestCampaignForRetest() {
       break;
     }
   }
+  if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
 }
 
 function runTestCampaignCreation() {

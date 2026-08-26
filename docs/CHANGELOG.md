@@ -48,6 +48,8 @@
 - Created `google-apps-script/UpdateConfig.js` to manage Script Properties backup and switch to the stable AWS URL, and pushed it to the remote script project.
 - Implemented real Dograh call status and result polling in `adapters.js` mapping to the `/api/v1/workflow/{workflow_id}/runs/{run_id}` API endpoint.
 - Integrated Google Apps Script `LockService` inside `runCampaignBatch` to guarantee concurrency protection and prevent duplicate calls.
+- Enforced string type serialization for `phone_number` and integer casting for `workflow_id` to resolve FastAPI HTTP 422 validations.
+- Added robust settings parsing for `batch_size` and `max_attempts` with `SpreadsheetApp.flush()` synchronizations.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

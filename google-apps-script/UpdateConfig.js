@@ -76,4 +76,5 @@ function isolateSingleTestRow() {
     }
   }
   Logger.log("Processed " + count + " rows. Isolated C-001 as PENDING and set rest to PAUSED.");
+  if (typeof SpreadsheetApp !== 'undefined') SpreadsheetApp.flush();
 }

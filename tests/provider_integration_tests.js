@@ -86,6 +86,77 @@ async function main() {
   assert.ok(!sanitized.includes('supersecret-token'));
   assert.ok(!sanitized.includes('another-secret'));
 
+  // 6) Type safety and validation tests for DograhTelephonyAdapter
+  let capturedPayload = null;
+  const mockFetch = async (url, options) => {
+    capturedPayload = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({ message: "Call initiated successfully with run name WR-TEL-OUT-12345" })
+    };
+  };
+  global.fetch = mockFetch;
+
+  const testAdapter1 = new DograhTelephonyAdapter({
+    apiEndpoint: 'https://dograh.invalid',
+    apiKey: 'TEST_KEY',
+    workflowId: '1' // string on purpose
+  });
+
+  // Numeric phone becomes string, and string workflow_id becomes numeric 1
+  capturedPayload = null;
+  await testAdapter1.initiateCall(919999911111, {});
+  assert.strictEqual(capturedPayload.phone_number, '919999911111');
+  assert.strictEqual(capturedPayload.workflow_id, 1);
+
+  // String phone remains unchanged
+  capturedPayload = null;
+  await testAdapter1.initiateCall('+919999922222', {});
+  assert.strictEqual(capturedPayload.phone_number, '+919999922222');
+
+  // Blank/null/undefined phone numbers are rejected before request
+  let errorCount = 0;
+  try { await testAdapter1.initiateCall('', {}); } catch (e) { errorCount++; }
+  try { await testAdapter1.initiateCall(null, {}); } catch (e) { errorCount++; }
+  try { await testAdapter1.initiateCall(undefined, {}); } catch (e) { errorCount++; }
+  assert.strictEqual(errorCount, 3);
+
+  // 7) Batch size safety logic and settings validation
+  const settingsSheet = global.SpreadsheetApp.getSheetByName('SETTINGS');
+  
+  // Set invalid/blank batch size and verify safe default is logged/used
+  settingsSheet.data = [
+    ['active_campaign_id', 'PROVIDER-DRY-RUN'],
+    ['max_attempts', 3],
+    ['batch_size', 'abc']
+  ];
+  
+  const customerSheet2 = global.SpreadsheetApp.getSheetByName('CUSTOMERS');
+  customerSheet2.clear();
+  customerSheet2.appendRow(['customer_id', 'customer_name', 'phone', 'consent_status', 'active', 'validation_status', 'error']);
+  for (let i = 1; i <= 15; i++) {
+    customerSheet2.appendRow([`C-${i}`, `Customer_${i}`, `99999${String(i).padStart(5, '0')}`, 'YES', 'YES', 'VALID', '']);
+  }
+  
+  // Create a new campaign to test batch size bounds
+  CodeGS.createCampaign('BATCH-SIZE-ABC', 'Batch test ABC', 'Hello');
+  CodeGS.approveCampaign('BATCH-SIZE-ABC');
+  
+  // If batch_size is 'abc' (invalid), it should default to 10.
+  const batchResultAbc = await CodeGS.runCampaignBatch('BATCH-SIZE-ABC');
+  assert.strictEqual(batchResultAbc.processed, 10); // Defaults to 10
+  
+  // Verify batch_size=1 restricts to exactly 1 processed customer
+  settingsSheet.data = [
+    ['active_campaign_id', 'BATCH-SIZE-ONE'],
+    ['max_attempts', 3],
+    ['batch_size', ' 1 '] // string with spaces
+  ];
+  CodeGS.createCampaign('BATCH-SIZE-ONE', 'Batch test 1', 'Hello');
+  CodeGS.approveCampaign('BATCH-SIZE-ONE');
+  const batchResultOne = await CodeGS.runCampaignBatch('BATCH-SIZE-ONE');
+  assert.strictEqual(batchResultOne.processed, 1); // Restricts to 1
+
   console.log('[PASS] Mock provider path + DRY_RUN safety');
   console.log('[PASS] Dograh adapter selection/configuration contract');
   console.log('[PASS] Dograh provider failure -> FAILED without batch crash');
