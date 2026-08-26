@@ -117,8 +117,124 @@ class DograhTelephonyAdapter extends TelephonyAdapter {
     return match[1];
   }
 
-  async getCallStatus(runId) { return true; }
-  async getCallResult(runId) { return { call_duration: 0, call_result: 'completed' }; }
+  async getCallStatus(runId) {
+    const match = runId.match(/\d+/);
+    if (!match) throw new Error('Invalid runId format for status polling');
+    const numericId = match[0];
+    const url = `${this.apiEndpoint}/api/v1/workflow/${this.workflowId}/runs/${numericId}`;
+    
+    if (typeof UrlFetchApp !== 'undefined') {
+      let response;
+      try {
+        response = UrlFetchApp.fetch(url, {
+          method: 'get',
+          headers: { 'X-API-Key': this.apiKey },
+          muteHttpExceptions: true
+        });
+      } catch (err) {
+        throw new Error('Dograh status request failed: ' + sanitizeProviderError(err && err.message ? err.message : err));
+      }
+      const code = response.getResponseCode();
+      const text = response.getContentText() || '';
+      if (code < 200 || code >= 300) {
+        throw new Error('Dograh API returned HTTP ' + code + ': ' + sanitizeProviderError(text));
+      }
+      let data;
+      try { data = JSON.parse(text); } catch (err) { throw new Error('Dograh API returned invalid JSON'); }
+      return !!data.is_completed;
+    }
+
+    const fetch = global.fetch || require('node-fetch');
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { 'X-API-Key': this.apiKey }
+    });
+    if (!response.ok) {
+      throw new Error(`Dograh API returned HTTP ${response.status}: ${sanitizeProviderError(await response.text())}`);
+    }
+    let data;
+    try { data = await response.json(); } catch (err) { throw new Error('Dograh API returned invalid JSON'); }
+    return !!data.is_completed;
+  }
+
+  async getCallResult(runId) {
+    const match = runId.match(/\d+/);
+    if (!match) throw new Error('Invalid runId format for result retrieval');
+    const numericId = match[0];
+    const url = `${this.apiEndpoint}/api/v1/workflow/${this.workflowId}/runs/${numericId}`;
+    
+    if (typeof UrlFetchApp !== 'undefined') {
+      let response;
+      try {
+        response = UrlFetchApp.fetch(url, {
+          method: 'get',
+          headers: { 'X-API-Key': this.apiKey },
+          muteHttpExceptions: true
+        });
+      } catch (err) {
+        throw new Error('Dograh result request failed: ' + sanitizeProviderError(err && err.message ? err.message : err));
+      }
+      const code = response.getResponseCode();
+      const text = response.getContentText() || '';
+      if (code < 200 || code >= 300) {
+        throw new Error('Dograh API returned HTTP ' + code + ': ' + sanitizeProviderError(text));
+      }
+      let data;
+      try { data = JSON.parse(text); } catch (err) { throw new Error('Dograh API returned invalid JSON'); }
+      
+      const duration = data.usage_info && data.usage_info.call_duration_seconds !== undefined
+        ? Math.round(data.usage_info.call_duration_seconds)
+        : (data.cost_info && data.cost_info.call_duration_seconds !== undefined ? Math.round(data.cost_info.call_duration_seconds) : 0);
+      
+      let result = 'failed';
+      const ctx = data.gathered_context || {};
+      const disp = ctx.mapped_call_disposition || ctx.call_disposition || '';
+      if (disp === 'completed' || disp === 'user_qualified') {
+        result = 'completed';
+      } else if (disp === 'busy') {
+        result = 'busy';
+      } else if (disp === 'no-answer') {
+        result = 'no-answer';
+      } else if (disp === 'voicemail') {
+        result = 'voicemail';
+      } else if (disp) {
+        result = disp;
+      }
+      return { call_duration: duration, call_result: result };
+    }
+
+    const fetch = global.fetch || require('node-fetch');
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { 'X-API-Key': this.apiKey }
+    });
+    if (!response.ok) {
+      throw new Error(`Dograh API returned HTTP ${response.status}: ${sanitizeProviderError(await response.text())}`);
+    }
+    let data;
+    try { data = await response.json(); } catch (err) { throw new Error('Dograh API returned invalid JSON'); }
+    
+    const duration = data.usage_info && data.usage_info.call_duration_seconds !== undefined
+      ? Math.round(data.usage_info.call_duration_seconds)
+      : (data.cost_info && data.cost_info.call_duration_seconds !== undefined ? Math.round(data.cost_info.call_duration_seconds) : 0);
+    
+    let result = 'failed';
+    const ctx = data.gathered_context || {};
+    const disp = ctx.mapped_call_disposition || ctx.call_disposition || '';
+    if (disp === 'completed' || disp === 'user_qualified') {
+      result = 'completed';
+    } else if (disp === 'busy') {
+      result = 'busy';
+    } else if (disp === 'no-answer') {
+      result = 'no-answer';
+    } else if (disp === 'voicemail') {
+      result = 'voicemail';
+    } else if (disp) {
+      result = disp;
+    }
+    return { call_duration: duration, call_result: result };
+  }
+
   async hangupCall(runId) { return true; }
 }
 
