@@ -54,3 +54,26 @@ function testAwsConnection() {
     Logger.log("Error fetching API: " + err.message);
   }
 }
+
+/**
+ * Safe sheet helper to isolate exactly C-001 as PENDING and set C-002 through C-010 to PAUSED.
+ */
+function isolateSingleTestRow() {
+  var ss = getSpreadsheet();
+  var queueSheet = ss.getSheetByName("CALL_QUEUE");
+  var queueData = queueSheet.getDataRange().getValues();
+  var count = 0;
+  for (var i = 1; i < queueData.length; i++) {
+    if (queueData[i][1] === "TEST-RAKSHA-BANDHAN") {
+      var custId = queueData[i][2];
+      if (custId === "C-001") {
+        queueSheet.getRange(i + 1, 5).setValue("PENDING");
+        queueSheet.getRange(i + 1, 6).setValue(0);
+      } else {
+        queueSheet.getRange(i + 1, 5).setValue("PAUSED");
+      }
+      count++;
+    }
+  }
+  Logger.log("Processed " + count + " rows. Isolated C-001 as PENDING and set rest to PAUSED.");
+}

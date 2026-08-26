@@ -21,7 +21,7 @@ function getSpreadsheet() {
   return SpreadsheetApp.getActiveSpreadsheet();
 }
 
-var DRY_RUN = true;
+var DRY_RUN = false;
 
 function setupSheets() {
   var ss = getSpreadsheet();
