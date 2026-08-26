@@ -50,6 +50,7 @@
 - Integrated Google Apps Script `LockService` inside `runCampaignBatch` to guarantee concurrency protection and prevent duplicate calls.
 - Enforced string type serialization for `phone_number` and integer casting for `workflow_id` to resolve FastAPI HTTP 422 validations.
 - Added robust settings parsing for `batch_size` and `max_attempts` with `SpreadsheetApp.flush()` synchronizations.
+- Fixed `SETTINGS` loading key normalization to strip whitespaces and ignore casing, resolving default overrides.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

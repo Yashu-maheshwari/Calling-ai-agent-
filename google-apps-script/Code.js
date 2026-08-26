@@ -186,7 +186,10 @@ async function runCampaignBatch(campaignId) {
     var settingsSheet = ss.getSheetByName("SETTINGS");
     var settingsData = settingsSheet.getDataRange().getValues();
     var settings = {};
-    for (var i = 1; i < settingsData.length; i++) settings[settingsData[i][0]] = settingsData[i][1];
+    for (var i = 1; i < settingsData.length; i++) {
+      var key = String(settingsData[i][0] || '').trim().toLowerCase();
+      if (key) settings[key] = settingsData[i][1];
+    }
 
     campaignId = campaignId || settings["active_campaign_id"];
     var campSheet = ss.getSheetByName("CAMPAIGNS");

@@ -155,6 +155,7 @@ The AME Bazaar AI Video Engine was successfully migrated to an independent publi
 - [x] Implemented real Dograh call status and result polling in `adapters.js`.
 - [x] Integrated `LockService` inside `runCampaignBatch` for concurrency protection.
 - [x] Implemented phone string serialization, integer typecasts, and robust settings batch-size parsing.
+- [x] Fixed settings key normalization to resolve trailing whitespace and casing configuration overrides.
 
 ### Pending Tasks
 - [ ] Implement `initial_context` routing customization in Dograh API (`api/routes/telephony.py`).

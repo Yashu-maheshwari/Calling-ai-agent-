@@ -157,6 +157,27 @@ async function main() {
   const batchResultOne = await CodeGS.runCampaignBatch('BATCH-SIZE-ONE');
   assert.strictEqual(batchResultOne.processed, 1); // Restricts to 1
 
+  // Verify batch_size normalization of keys with spaces and mixed casing
+  settingsSheet.data = [
+    ['active_campaign_id', 'BATCH-SIZE-NORMALIZATION'],
+    ['max_attempts', 3],
+    ['batch_size ', '1'] // key trailing space
+  ];
+  CodeGS.createCampaign('BATCH-SIZE-NORMALIZATION', 'Batch test normal space', 'Hello');
+  CodeGS.approveCampaign('BATCH-SIZE-NORMALIZATION');
+  const batchResultNormalSpace = await CodeGS.runCampaignBatch('BATCH-SIZE-NORMALIZATION');
+  assert.strictEqual(batchResultNormalSpace.processed, 1);
+
+  settingsSheet.data = [
+    ['active_campaign_id', 'BATCH-SIZE-CASE'],
+    ['max_attempts', 3],
+    ['Batch_Size', '1'] // key mixed case
+  ];
+  CodeGS.createCampaign('BATCH-SIZE-CASE', 'Batch test normal case', 'Hello');
+  CodeGS.approveCampaign('BATCH-SIZE-CASE');
+  const batchResultNormalCase = await CodeGS.runCampaignBatch('BATCH-SIZE-CASE');
+  assert.strictEqual(batchResultNormalCase.processed, 1);
+
   console.log('[PASS] Mock provider path + DRY_RUN safety');
   console.log('[PASS] Dograh adapter selection/configuration contract');
   console.log('[PASS] Dograh provider failure -> FAILED without batch crash');
