@@ -3,6 +3,20 @@ const MockTelephonyAdapter = require('../integration/telephony/mock_adapter');
 const CampaignQueueEngine = require('../google-apps-script/campaign_queue');
 const CodeGS = require('../google-apps-script/Code.js');
 
+class MockLock {
+  constructor() { this.locked = false; }
+  tryLock(timeout) {
+    if (this.locked) return false;
+    this.locked = true;
+    return true;
+  }
+  releaseLock() { this.locked = false; }
+}
+class MockLockService {
+  constructor() { this.lock = new MockLock(); }
+  getScriptLock() { return this.lock; }
+}
+
 // Standard test runner shim for zero-dependency execution
 if (typeof describe === 'undefined') {
   const tests = [];
@@ -110,11 +124,12 @@ class MockSpreadsheet {
 describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
   let mockSS;
 
-  beforeEach(() => {
+    beforeEach(() => {
     mockSS = new MockSpreadsheet();
     // Expose mock SpreadsheetApp globally for Code.gs function runs
     global.SpreadsheetApp = mockSS;
     global.Logger = { log: console.log };
+    global.LockService = new MockLockService();
 
     // Setup initial sheet structures
     CodeGS.setupSheets();
@@ -315,5 +330,13 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     const logs = mockSS.getSheetByName('CALL_LOG').data;
     const matchingLogs = logs.filter(row => row[1] === 'TEST-RAKSHA-BANDHAN');
     assert.strictEqual(matchingLogs.length, 0);
+  });
+
+  it('should return LOCKED status when script lock cannot be acquired', async () => {
+    global.LockService.lock.locked = true; // Pretend another run holds the lock
+    const result = await CodeGS.runCampaignBatch('TEST-RAKSHA-BANDHAN');
+    assert.strictEqual(result.status, 'LOCKED');
+    assert.strictEqual(result.processed, 0);
+    global.LockService.lock.locked = false; // Reset lock
   });
 });

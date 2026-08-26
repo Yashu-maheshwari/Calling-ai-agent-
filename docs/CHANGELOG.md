@@ -47,6 +47,7 @@
 - Restored the database backup to the AWS Postgres container after cleaning the default public schema, and verified the successful loading of Workflow #1, draft and published configurations, API keys, and knowledge base document references.
 - Created `google-apps-script/UpdateConfig.js` to manage Script Properties backup and switch to the stable AWS URL, and pushed it to the remote script project.
 - Implemented real Dograh call status and result polling in `adapters.js` mapping to the `/api/v1/workflow/{workflow_id}/runs/{run_id}` API endpoint.
+- Integrated Google Apps Script `LockService` inside `runCampaignBatch` to guarantee concurrency protection and prevent duplicate calls.
 
 ### [1.20.0] - 2026-08-08
 #### Removed

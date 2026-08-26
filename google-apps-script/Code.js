@@ -166,102 +166,123 @@ function readScriptProperty(name) {
  * DRY_RUN is the authoritative current safety switch.
  */
 async function runCampaignBatch(campaignId) {
-  var ss = getSpreadsheet();
-  var settingsSheet = ss.getSheetByName("SETTINGS");
-  var settingsData = settingsSheet.getDataRange().getValues();
-  var settings = {};
-  for (var i = 1; i < settingsData.length; i++) settings[settingsData[i][0]] = settingsData[i][1];
-
-  campaignId = campaignId || settings["active_campaign_id"];
-  var campSheet = ss.getSheetByName("CAMPAIGNS");
-  var campData = campSheet.getDataRange().getValues();
-  if (!campaignId && campData.length > 1) campaignId = campData[campData.length - 1][0];
-
-  var maxAttempts = Number(settings["max_attempts"] || 3);
-  var batchSize = Number(settings["batch_size"] || 10);
-  var isApproved = false;
-  var campRowIdx = -1;
-  var greeting = "";
-
-  for (var j = 1; j < campData.length; j++) {
-    if (campData[j][0] === campaignId) {
-      var normStatus = String(campData[j][3]).trim().toUpperCase();
-      if (normStatus === "APPROVED" || normStatus === "RUNNING") {
-        isApproved = true;
-        campRowIdx = j + 1;
-        greeting = campData[j][2];
-        campSheet.getRange(campRowIdx, 4).setValue("RUNNING");
+  var lock;
+  if (typeof LockService !== 'undefined') {
+    lock = LockService.getScriptLock();
+    try {
+      var hasLock = lock.tryLock(10000); // 10 seconds timeout
+      if (!hasLock) {
+        if (typeof Logger !== 'undefined') Logger.log("Could not acquire script lock. Another execution is in progress.");
+        return { status: "LOCKED", message: "Concurrent execution block. Lock not acquired.", processed: 0 };
       }
-      break;
+    } catch (e) {
+      if (typeof Logger !== 'undefined') Logger.log("Lock acquisition error: " + e.message);
+      return { status: "LOCKED", message: "Lock error: " + e.message, processed: 0 };
     }
   }
-  if (!isApproved) return { status: "PAUSED", provider: DRY_RUN ? "MOCK" : "DOGRAH", dryRun: DRY_RUN, processed: 0 };
 
-  var queueSheet = ss.getSheetByName("CALL_QUEUE");
-  var queueData = queueSheet.getDataRange().getValues();
-  var logSheet = ss.getSheetByName("CALL_LOG");
-  var customers = [];
+  try {
+    var ss = getSpreadsheet();
+    var settingsSheet = ss.getSheetByName("SETTINGS");
+    var settingsData = settingsSheet.getDataRange().getValues();
+    var settings = {};
+    for (var i = 1; i < settingsData.length; i++) settings[settingsData[i][0]] = settingsData[i][1];
 
-  for (var temp = 1; temp < queueData.length; temp++) {
-    var rawQCampId = queueData[temp][1];
-    var rawQStatus = String(queueData[temp][4]).trim().toUpperCase();
-    var rawQAttempts = Number(queueData[temp][5] || 0);
-    if (String(rawQCampId).trim() !== String(campaignId).trim()) continue;
-    if (rawQStatus === "PENDING" || (rawQStatus === "FAILED" && rawQAttempts < maxAttempts)) {
-      customers.push({
-        id: queueData[temp][2],
-        phone: queueData[temp][3],
-        customer_name: "Customer " + queueData[temp][2],
-        greeting: greeting,
-        status: rawQStatus,
-        attempts: rawQAttempts,
-        call_duration: 0,
-        call_result: "",
-        error: "",
-        rowIndex: temp + 1
-      });
+    campaignId = campaignId || settings["active_campaign_id"];
+    var campSheet = ss.getSheetByName("CAMPAIGNS");
+    var campData = campSheet.getDataRange().getValues();
+    if (!campaignId && campData.length > 1) campaignId = campData[campData.length - 1][0];
+
+    var maxAttempts = Number(settings["max_attempts"] || 3);
+    var batchSize = Number(settings["batch_size"] || 10);
+    var isApproved = false;
+    var campRowIdx = -1;
+    var greeting = "";
+
+    for (var j = 1; j < campData.length; j++) {
+      if (campData[j][0] === campaignId) {
+        var normStatus = String(campData[j][3]).trim().toUpperCase();
+        if (normStatus === "APPROVED" || normStatus === "RUNNING") {
+          isApproved = true;
+          campRowIdx = j + 1;
+          greeting = campData[j][2];
+          campSheet.getRange(campRowIdx, 4).setValue("RUNNING");
+        }
+        break;
+      }
     }
-    if (customers.length >= batchSize) break;
+    if (!isApproved) return { status: "PAUSED", provider: DRY_RUN ? "MOCK" : "DOGRAH", dryRun: DRY_RUN, processed: 0 };
+
+    var queueSheet = ss.getSheetByName("CALL_QUEUE");
+    var queueData = queueSheet.getDataRange().getValues();
+    var logSheet = ss.getSheetByName("CALL_LOG");
+    var customers = [];
+
+    for (var temp = 1; temp < queueData.length; temp++) {
+      var rawQCampId = queueData[temp][1];
+      var rawQStatus = String(queueData[temp][4]).trim().toUpperCase();
+      var rawQAttempts = Number(queueData[temp][5] || 0);
+      if (String(rawQCampId).trim() !== String(campaignId).trim()) continue;
+      if (rawQStatus === "PENDING" || (rawQStatus === "FAILED" && rawQAttempts < maxAttempts)) {
+        customers.push({
+          id: queueData[temp][2],
+          phone: queueData[temp][3],
+          customer_name: "Customer " + queueData[temp][2],
+          greeting: greeting,
+          status: rawQStatus,
+          attempts: rawQAttempts,
+          call_duration: 0,
+          call_result: "",
+          error: "",
+          rowIndex: temp + 1
+        });
+      }
+      if (customers.length >= batchSize) break;
+    }
+
+    // Safety rule: settings cannot override DRY_RUN=true. Live mode reads credentials only from Script Properties.
+    var adapter;
+    if (DRY_RUN === true) {
+      adapter = new MockTelephonyAdapter();
+    } else {
+      var apiEndpoint = readScriptProperty('DOGRAH_API_ENDPOINT');
+      var apiKey = readScriptProperty('DOGRAH_API_KEY');
+      var workflowId = Number(readScriptProperty('DOGRAH_WORKFLOW_ID') || 1);
+      if (!apiEndpoint || !apiKey) throw new Error('Dograh API endpoint/key are not configured in Script Properties');
+      adapter = new DograhTelephonyAdapter({ apiEndpoint: apiEndpoint, apiKey: apiKey, workflowId: workflowId });
+    }
+
+    var queueEngine = new CampaignQueueEngine(adapter, {
+      maxAttempts: maxAttempts,
+      batchSize: batchSize,
+      gapBetweenCallsMs: 0
+    });
+
+    await queueEngine.processBatch(customers, "APPROVED");
+
+    for (var k = 0; k < customers.length; k++) {
+      var customer = customers[k];
+      if (customer.status !== "COMPLETED" && customer.status !== "FAILED") continue;
+      var row = customer.rowIndex;
+      queueSheet.getRange(row, 5).setValue(customer.status);
+      queueSheet.getRange(row, 6).setValue(customer.attempts);
+      queueSheet.getRange(row, 7).setValue(new Date().toISOString());
+      queueSheet.getRange(row, 9).setValue(customer.call_result || "error");
+      queueSheet.getRange(row, 10).setValue(customer.error || "");
+      logSheet.appendRow([
+        new Date().toISOString(), campaignId, customer.id,
+        customer.status === "COMPLETED" ? "SUCCESS" : "FAILED",
+        customer.call_duration || 0, customer.call_result || "error", customer.error || ""
+      ]);
+    }
+
+    getCampaignStatus(campaignId);
+    return { status: "RUNNING", provider: DRY_RUN ? "MOCK" : "DOGRAH", dryRun: DRY_RUN, processed: customers.length };
+  } finally {
+    if (lock && typeof LockService !== 'undefined') {
+      lock.releaseLock();
+    }
   }
-
-  // Safety rule: settings cannot override DRY_RUN=true. Live mode reads credentials only from Script Properties.
-  var adapter;
-  if (DRY_RUN === true) {
-    adapter = new MockTelephonyAdapter();
-  } else {
-    var apiEndpoint = readScriptProperty('DOGRAH_API_ENDPOINT');
-    var apiKey = readScriptProperty('DOGRAH_API_KEY');
-    var workflowId = Number(readScriptProperty('DOGRAH_WORKFLOW_ID') || 1);
-    if (!apiEndpoint || !apiKey) throw new Error('Dograh API endpoint/key are not configured in Script Properties');
-    adapter = new DograhTelephonyAdapter({ apiEndpoint: apiEndpoint, apiKey: apiKey, workflowId: workflowId });
-  }
-
-  var queueEngine = new CampaignQueueEngine(adapter, {
-    maxAttempts: maxAttempts,
-    batchSize: batchSize,
-    gapBetweenCallsMs: 0
-  });
-
-  await queueEngine.processBatch(customers, "APPROVED");
-
-  for (var k = 0; k < customers.length; k++) {
-    var customer = customers[k];
-    if (customer.status !== "COMPLETED" && customer.status !== "FAILED") continue;
-    var row = customer.rowIndex;
-    queueSheet.getRange(row, 5).setValue(customer.status);
-    queueSheet.getRange(row, 6).setValue(customer.attempts);
-    queueSheet.getRange(row, 7).setValue(new Date().toISOString());
-    queueSheet.getRange(row, 9).setValue(customer.call_result || "error");
-    queueSheet.getRange(row, 10).setValue(customer.error || "");
-    logSheet.appendRow([
-      new Date().toISOString(), campaignId, customer.id,
-      customer.status === "COMPLETED" ? "SUCCESS" : "FAILED",
-      customer.call_duration || 0, customer.call_result || "error", customer.error || ""
-    ]);
-  }
-
-  getCampaignStatus(campaignId);
-  return { status: "RUNNING", provider: DRY_RUN ? "MOCK" : "DOGRAH", dryRun: DRY_RUN, processed: customers.length };
 }
 
 function getCampaignStatus(campaignId) {
