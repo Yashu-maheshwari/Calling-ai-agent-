@@ -11,6 +11,19 @@
 
 ## Change Log
 
+### [1.22.0] - 2026-08-28
+#### Added
+- Implemented and integrated the Exotel telephony provider package (`config.py`, `__init__.py`, `provider.py`, `routes.py`, `serializers.py`, `transport.py`).
+- Implemented all 15 required abstract methods in `ExotelProvider` to satisfy base abstract class `TelephonyProvider` validations.
+- Enhanced `validate_phone_number` logic in `ExotelProvider` to support E.164 normalization checks during lookup.
+- Fixed Exotel API endpoints to target the Singapore cluster (`api.exotel.com`) instead of the default India cluster (`api.in.exotel.com`).
+- Integrated the missing mandatory `"To"` parameter (set to `from_number` / ExoPhone) in `provider.py` Connect call payload.
+- Registered Exotel run modes and telephony channels in the backend system enums.
+- Registered Exotel specifications, UI metadata forms, and request/response configuration schemas in the backend registry.
+- Deployed the complete Exotel provider package and schema configurations to the production server.
+- Resolved dynamic Node.js DNS/networking issues on the frontend container.
+- Updated the frontend TypeScript client types and run mode constants to support Exotel.
+
 ### [1.21.0] - 2026-08-21
 #### Added
 - Conducted exhaustive audit of Dograh's architecture, APIs, data schemas, and workflows.

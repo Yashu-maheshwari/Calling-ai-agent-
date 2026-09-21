@@ -293,6 +293,51 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     assert.ok(customers[1].attempts === 1);
   });
 
+  it('should poll for status before getting result', async () => {
+    let polls = 0;
+    class PollingMockAdapter extends MockTelephonyAdapter {
+      async initiateCall(phone, context) { return 'run_poll'; }
+      async getCallStatus(runId) {
+        polls++;
+        return polls >= 3;
+      }
+      async getCallResult(runId) { return { call_duration: 10, call_result: 'completed' }; }
+    }
+    const queueEngine = new CampaignQueueEngine(new PollingMockAdapter(), { maxAttempts: 3, batchSize: 1, gapBetweenCallsMs: 0 });
+    const customers = [{ id: '1', phone: '9999988888', status: 'PENDING', attempts: 0 }];
+    
+    const origSetTimeout = global.setTimeout;
+    global.setTimeout = (fn, ms) => fn(); // instant poll
+    
+    await queueEngine.processBatch(customers, 'APPROVED');
+    
+    global.setTimeout = origSetTimeout;
+    
+    assert.strictEqual(polls, 3);
+    assert.strictEqual(customers[0].status, 'COMPLETED');
+  });
+
+  it('should mark customer FAILED on polling timeout', async () => {
+    class TimeoutMockAdapter extends MockTelephonyAdapter {
+      async initiateCall(phone, context) { return 'run_timeout'; }
+      async getCallStatus(runId) { return false; }
+      async getCallResult(runId) { throw new Error("Should not be called"); }
+    }
+    const queueEngine = new CampaignQueueEngine(new TimeoutMockAdapter(), { maxAttempts: 3, batchSize: 1, gapBetweenCallsMs: 0 });
+    const customers = [{ id: '1', phone: '9999988888', status: 'PENDING', attempts: 0 }];
+    
+    const origSetTimeout = global.setTimeout;
+    global.setTimeout = (fn, ms) => fn(); // instant poll
+    
+    await queueEngine.processBatch(customers, 'APPROVED');
+    
+    global.setTimeout = origSetTimeout;
+    
+    assert.strictEqual(customers[0].status, 'FAILED');
+    assert.strictEqual(customers[0].error, 'Call polling timeout exceeded');
+    assert.strictEqual(customers[0].attempts, 1);
+  });
+
   it('should reset the test campaign TEST-RAKSHA-BANDHAN to APPROVED and clear queue', async () => {
     // Setup test customers
     const custSheet = mockSS.getSheetByName('CUSTOMERS');

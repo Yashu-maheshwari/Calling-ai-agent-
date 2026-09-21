@@ -111,7 +111,30 @@ class CampaignQueueEngine {
             greeting: row.greeting
           });
 
-          // Poll/Retrieve final call result (Mock adapter resolves instantly)
+          // Poll for call completion
+          let isComplete = false;
+          let pollAttempts = 0;
+          const maxPolls = 60; // 5 minutes max (60 * 5s)
+          
+          while (!isComplete && pollAttempts < maxPolls) {
+            isComplete = await this.adapter.getCallStatus(runId);
+            if (!isComplete) {
+              pollAttempts++;
+              if (typeof Utilities !== 'undefined') {
+                Utilities.sleep(5000);
+              } else {
+                await new Promise(resolve => setTimeout(resolve, 5000));
+              }
+            }
+          }
+
+          if (!isComplete) {
+            row.status = 'FAILED';
+            row.error = 'Call polling timeout exceeded';
+            return;
+          }
+
+          // Retrieve final call result
           const result = await this.adapter.getCallResult(runId);
           
           row.call_duration = result.call_duration;

@@ -1,7 +1,7 @@
 # CURRENT_STATUS.md - Project State
 
-- **Last Updated:** 2026-08-08
-- **Version:** 1.20.0
+- **Last Updated:** 2026-08-28
+- **Version:** 1.22.0
 - **Owner:** AME Bazaar AI OS Core
 - **Purpose:** Tracks the live state, active milestone, task lists, and blocker status for the AME Bazaar Digital Platform.
 - **Dependencies:** docs/MASTER_PLAN.md
@@ -10,7 +10,7 @@
 ---
 
 ## 1. Project Status Summary
-The AME Bazaar AI Video Engine was successfully migrated to an independent public repository (`Yashu-maheshwari/ame-bazaar-ai-video-engine`) to function as a standalone AI-first documentation framework, and its local files were removed from the private AI OS.
+The AME Bazaar AI Video Engine was successfully migrated to an independent public repository (`Yashu-maheshwari/ame-bazaar-ai-video-engine`) to function as a standalone AI-first documentation framework, and its local files were removed from the private AI OS. The Exotel telephony provider has been fully integrated on both the backend API and frontend UI, resolved production login, and is deployed on the AWS host with telephony configuration and phone number save flows fully verified and operational. Outbound call triggering has been tested successfully, currently awaiting external Exotel account KYC compliance activation.
 
 ## 2. Environment Details
 - **Active Branch:** `main` (Decoupled Master Repository)

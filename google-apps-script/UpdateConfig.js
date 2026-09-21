@@ -78,3 +78,13 @@ function isolateSingleTestRow() {
   Logger.log("Processed " + count + " rows. Isolated C-001 as PENDING and set rest to PAUSED.");
   if (typeof SpreadsheetApp !== 'undefined') SpreadsheetApp.flush();
 }
+
+function inspectSettingsSheet() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName("SETTINGS");
+  var data = sheet.getDataRange().getValues();
+  Logger.log("=== SETTINGS SHEET DUMP ===");
+  for (var i = 0; i < data.length; i++) {
+    Logger.log("Row " + (i + 1) + ": Key=[" + data[i][0] + "] (type=" + typeof data[i][0] + "), Value=[" + data[i][1] + "] (type=" + typeof data[i][1] + ")");
+  }
+}
