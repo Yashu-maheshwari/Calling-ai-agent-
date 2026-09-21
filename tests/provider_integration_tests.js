@@ -40,7 +40,7 @@ async function main() {
   assert.ok(source.includes('new DograhTelephonyAdapter({'));
 
   const customerSheet = global.SpreadsheetApp.getSheetByName('CUSTOMERS');
-  customerSheet.appendRow(['C-1', 'Test', '9999988888', 'YES', 'YES', 'VALID', '']);
+  customerSheet.appendRow(['C-1', 'Test', '9999988888', 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'VALID', '']);
   CodeGS.createCampaign('PROVIDER-DRY-RUN', 'Provider Test', 'Hello');
   CodeGS.approveCampaign('PROVIDER-DRY-RUN');
   const dryRunResult = await CodeGS.runCampaignBatch('PROVIDER-DRY-RUN');
@@ -133,9 +133,9 @@ async function main() {
   
   const customerSheet2 = global.SpreadsheetApp.getSheetByName('CUSTOMERS');
   customerSheet2.clear();
-  customerSheet2.appendRow(['customer_id', 'customer_name', 'phone', 'consent_status', 'active', 'validation_status', 'error']);
+  customerSheet2.appendRow(['customer_id', 'customer_name', 'phone', 'consent_status', 'consent_source', 'consent_timestamp', 'consent_purpose', 'active', 'opt_out_status', 'opt_out_timestamp', 'opt_out_source', 'validation_status', 'error']);
   for (let i = 1; i <= 15; i++) {
-    customerSheet2.appendRow([`C-${i}`, `Customer_${i}`, `99999${String(i).padStart(5, '0')}`, 'YES', 'YES', 'VALID', '']);
+    customerSheet2.appendRow([`C-${i}`, `Customer_${i}`, `99999${String(i).padStart(5, '0')}`, 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'VALID', '']);
   }
   
   // Create a new campaign to test batch size bounds

@@ -143,15 +143,66 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     assert.strictEqual(CodeGS.validateIndianMobile('5888877777'), null); // invalid starting digit
   });
 
+  it('should detect V1, V2, and malformed schemas correctly', () => {
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
+    
+    // V2 is default now in setupSheets
+    const schemaV2 = CodeGS.getCustomersSchemaMap(custSheet);
+    assert.strictEqual(schemaV2.version, 2);
+    assert.strictEqual(schemaV2.map["opt_out_status"], 8);
+    
+    // Test V1
+    custSheet.clear();
+    custSheet.appendRow(["customer_id", "customer_name", "phone", "consent_status", "active", "validation_status", "error"]);
+    const schemaV1 = CodeGS.getCustomersSchemaMap(custSheet);
+    assert.strictEqual(schemaV1.version, 1);
+    assert.strictEqual(schemaV1.map["active"], 4);
+    assert.strictEqual(schemaV1.map["opt_out_status"], undefined);
+    
+    // Test Malformed
+    custSheet.clear();
+    custSheet.appendRow(["customer_id", "phone", "active"]); // Missing required safety fields
+    const schemaBad = CodeGS.getCustomersSchemaMap(custSheet);
+    assert.strictEqual(schemaBad, null);
+    
+    // Ensure throwing on validation
+    assert.throws(() => { CodeGS.validateCustomers(); }, /Failsafe: Malformed CUSTOMERS schema detected/);
+    
+    // Reset to V2 for next tests
+    custSheet.clear();
+    custSheet.appendRow(["customer_id", "customer_name", "phone", "consent_status", "consent_source", "consent_timestamp", "consent_purpose", "active", "opt_out_status", "opt_out_timestamp", "opt_out_source", "validation_status", "error"]);
+  });
+
+  it('should completely block V1 schema customers from outbound eligibility', () => {
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
+    custSheet.clear();
+    custSheet.appendRow(["customer_id", "customer_name", "phone", "consent_status", "active", "validation_status", "error"]);
+    custSheet.appendRow(['1', 'Rahul V1', '9999988888', 'YES', 'YES', '', '']);
+    custSheet.appendRow(['2', 'No Consent', '8888877777', 'NO', 'YES', '', '']);
+    
+    CodeGS.validateCustomers();
+    
+    const data = custSheet.data;
+    assert.strictEqual(data[1][5], 'SKIPPED'); // Rahul should be blocked
+    assert.strictEqual(data[1][6], 'Outbound blocked: opt-out safety fields unavailable in V1 schema.');
+    assert.strictEqual(data[2][5], 'SKIPPED'); // No Consent also blocked
+    assert.strictEqual(data[2][6], 'Outbound blocked: opt-out safety fields unavailable in V1 schema.');
+    
+    // Restore V2 for subsequent tests
+    custSheet.clear();
+    custSheet.appendRow(["customer_id", "customer_name", "phone", "consent_status", "consent_source", "consent_timestamp", "consent_purpose", "active", "opt_out_status", "opt_out_timestamp", "opt_out_source", "validation_status", "error"]);
+  });
+
   it('should validate and deduplicate customer data rows correctly', () => {
     const custSheet = mockSS.getSheetByName('CUSTOMERS');
     
     // Add raw records
-    custSheet.appendRow(['1', 'Rahul', '9999988888', 'YES', 'YES', '', '']);
-    custSheet.appendRow(['2', 'Duplicate', '99999-88888', 'YES', 'YES', '', '']);
-    custSheet.appendRow(['3', 'No Consent', '8888877777', 'NO', 'YES', '', '']);
-    custSheet.appendRow(['4', 'Inactive', '7777766666', 'YES', 'NO', '', '']);
-    custSheet.appendRow(['5', 'Invalid Phone', '12345', 'YES', 'YES', '', '']);
+    custSheet.appendRow(['1', 'Rahul', '9999988888', 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', '', '']);
+    custSheet.appendRow(['2', 'Duplicate', '99999-88888', 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', '', '']);
+    custSheet.appendRow(['3', 'No Consent', '8888877777', 'NO', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', '', '']);
+    custSheet.appendRow(['4', 'Inactive', '7777766666', 'YES', 'WEB', '2026', 'Promo', 'NO', 'NO', '', '', '', '']);
+    custSheet.appendRow(['5', 'Invalid Phone', '12345', 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', '', '']);
+    custSheet.appendRow(['6', 'Opted Out', '6666655555', 'YES', 'WEB', '2026', 'Promo', 'YES', 'YES', '', '', '', '']);
 
     CodeGS.validateCustomers();
     CodeGS.deduplicateCustomers();
@@ -159,17 +210,19 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     const data = custSheet.data;
     
     // Check validation states
-    assert.strictEqual(data[1][5], 'VALID'); // Rahul
-    assert.strictEqual(data[2][5], 'DUPLICATE'); // Duplicate Rahul number
-    assert.strictEqual(data[3][5], 'SKIPPED'); // No Consent
-    assert.strictEqual(data[4][5], 'SKIPPED'); // Inactive
-    assert.strictEqual(data[5][5], 'INVALID'); // Invalid Phone
+    assert.strictEqual(data[1][11], 'VALID'); // Rahul
+    assert.strictEqual(data[2][11], 'DUPLICATE'); // Duplicate Rahul number
+    assert.strictEqual(data[3][11], 'SKIPPED'); // No Consent
+    assert.strictEqual(data[4][11], 'SKIPPED'); // Inactive
+    assert.strictEqual(data[5][11], 'INVALID'); // Invalid Phone
+    assert.strictEqual(data[6][11], 'SKIPPED'); // Opted Out
+    assert.strictEqual(data[6][12], 'Customer opted out');
   });
 
   it('should create campaign queue records from valid customers only', () => {
     const custSheet = mockSS.getSheetByName('CUSTOMERS');
-    custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'YES', 'VALID', '']);
-    custSheet.appendRow(['102', 'Skip', '+918888877777', 'NO', 'YES', 'SKIPPED', '']);
+    custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'VALID', '']);
+    custSheet.appendRow(['102', 'Skip', '+918888877777', 'NO', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'SKIPPED', '']);
 
     CodeGS.createCampaign('CAMP-01', 'Festival 2026', 'Greeting details');
 
@@ -188,7 +241,7 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
 
   it('should process campaign runs only when status is APPROVED/RUNNING', async () => {
     const custSheet = mockSS.getSheetByName('CUSTOMERS');
-    custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'YES', 'VALID', '']);
+    custSheet.appendRow(['101', 'Rahul', '+919999988888', 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'VALID', '']);
     CodeGS.createCampaign('CAMP-01', 'Festival 2026', 'Greeting');
 
     // 1. DRAFT -> blocked
@@ -231,10 +284,9 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
         `C-${i}`,
         `Customer_${i}`,
         `99999${String(i).padStart(5, '0')}`,
-        'YES',
-        'YES',
-        '',
-        ''
+        'YES', 'WEB', '2026', 'Promo',
+        'YES', 'NO', '', '',
+        '', ''
       ]);
     }
 
@@ -338,11 +390,38 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     assert.strictEqual(customers[0].attempts, 1);
   });
 
+  it('should mark customer opt_out_status = YES when call result indicates opt_out or dnd', async () => {
+    const custSheet = mockSS.getSheetByName('CUSTOMERS');
+    custSheet.appendRow(['OPT-1', 'OptOutCust', '9999988888', 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'VALID', '']);
+    CodeGS.createCampaign('CAMP-OPT', 'Festival', 'Greeting');
+    mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'APPROVED';
+    
+    // Provide a mocked response straight from the standard mock adapter
+    const origInitiateCall = global.MockTelephonyAdapter.prototype.initiateCall;
+    global.MockTelephonyAdapter.prototype.initiateCall = async function(phone, context) {
+      this.calls.set('opt_run_1', { phone, context, isCompleted: true, result: 'stop calling', duration: 5 });
+      return 'opt_run_1';
+    };
+    
+    await CodeGS.runCampaignBatch('CAMP-OPT');
+    
+    global.MockTelephonyAdapter.prototype.initiateCall = origInitiateCall;
+    
+    const updatedCustData = mockSS.getSheetByName('CUSTOMERS').data;
+    const logData = mockSS.getSheetByName('CALL_LOG').data;
+    console.log("CALL LOG:", logData);
+    const optCustomer = updatedCustData.find(row => row[0] === 'OPT-1');
+    console.log("OPT CUSTOMER ROW:", optCustomer);
+    assert.strictEqual(optCustomer[8], 'YES'); // opt_out_status
+    assert.strictEqual(optCustomer[10], 'Campaign: CAMP-OPT'); // opt_out_source
+    assert.strictEqual(optCustomer[11], 'SKIPPED'); // validation_status
+  });
+
   it('should reset the test campaign TEST-RAKSHA-BANDHAN to APPROVED and clear queue', async () => {
     // Setup test customers
     const custSheet = mockSS.getSheetByName('CUSTOMERS');
     for (let i = 1; i <= 10; i++) {
-      custSheet.appendRow([`C-${i}`, `Customer_${i}`, `99999${String(i).padStart(5, '0')}`, 'YES', 'YES', 'VALID', '']);
+      custSheet.appendRow([`C-${i}`, `Customer_${i}`, `99999${String(i).padStart(5, '0')}`, 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'VALID', '']);
     }
 
     // Setup test campaign

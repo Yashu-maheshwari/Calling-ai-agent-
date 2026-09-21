@@ -26,7 +26,7 @@ var DRY_RUN = true;
 function setupSheets() {
   var ss = getSpreadsheet();
   var sheets = {
-    "CUSTOMERS": ["customer_id", "customer_name", "phone", "consent_status", "active", "validation_status", "error"],
+    "CUSTOMERS": ["customer_id", "customer_name", "phone", "consent_status", "consent_source", "consent_timestamp", "consent_purpose", "active", "opt_out_status", "opt_out_timestamp", "opt_out_source", "validation_status", "error"],
     "CAMPAIGNS": ["campaign_id", "campaign_name", "greeting", "status", "created_at", "approved_at", "total_customers", "completed", "failed", "pending"],
     "CALL_QUEUE": ["queue_id", "campaign_id", "customer_id", "phone", "status", "attempts", "last_attempt", "next_attempt", "result", "error"],
     "CALL_LOG": ["timestamp", "campaign_id", "customer_id", "status", "duration", "result", "error"],
@@ -57,29 +57,62 @@ function validateIndianMobile(phone) {
   return /^[6-9]\d{9}$/.test(clean) ? "+91" + clean : null;
 }
 
+function getCustomersSchemaMap(sheet) {
+  if (!sheet) return null;
+  var data = sheet.getDataRange().getValues();
+  if (!data || data.length === 0) return null;
+  var headers = data[0].map(function(h) { return String(h).trim(); });
+  if (headers.length < 7) return null;
+  var expectedV1 = ["customer_id", "customer_name", "phone", "consent_status", "active", "validation_status", "error"];
+  var expectedV2 = ["customer_id", "customer_name", "phone", "consent_status", "consent_source", "consent_timestamp", "consent_purpose", "active", "opt_out_status", "opt_out_timestamp", "opt_out_source", "validation_status", "error"];
+  
+  var isV1 = headers.length === expectedV1.length && headers.every(function(val, index) { return val === expectedV1[index]; });
+  var isV2 = headers.length === expectedV2.length && headers.every(function(val, index) { return val === expectedV2[index]; });
+  
+  if (!isV1 && !isV2) return null;
+  
+  var map = {};
+  for (var i = 0; i < headers.length; i++) map[headers[i]] = i;
+  return { version: isV1 ? 1 : 2, map: map, length: headers.length };
+}
+
 function validateCustomers() {
   var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("CUSTOMERS");
   if (!sheet) return;
+  var schema = getCustomersSchemaMap(sheet);
+  if (!schema) throw new Error("Failsafe: Malformed CUSTOMERS schema detected. Halting validation.");
+  var map = schema.map;
+  var colVal = map["validation_status"] + 1;
+  var colErr = map["error"] + 1;
+  var colPhone = map["phone"] + 1;
+  
   var data = sheet.getDataRange().getValues();
   for (var i = 1; i < data.length; i++) {
-    var phone = data[i][2];
-    var consent = String(data[i][3]).toUpperCase();
-    var active = String(data[i][4]).toUpperCase();
+    var phone = data[i][map["phone"]];
+    var consent = String(data[i][map["consent_status"]] || '').toUpperCase();
+    var active = String(data[i][map["active"]] || '').toUpperCase();
+    var optOut = schema.version === 2 ? String(data[i][map["opt_out_status"]] || '').toUpperCase() : "UNKNOWN";
     var normalizedPhone = validateIndianMobile(phone);
-    if (!normalizedPhone) {
-      sheet.getRange(i + 1, 6).setValue("INVALID");
-      sheet.getRange(i + 1, 7).setValue("Invalid Indian mobile number format");
+    if (schema.version === 1) {
+      sheet.getRange(i + 1, colVal).setValue("SKIPPED");
+      sheet.getRange(i + 1, colErr).setValue("Outbound blocked: opt-out safety fields unavailable in V1 schema.");
+    } else if (!normalizedPhone) {
+      sheet.getRange(i + 1, colVal).setValue("INVALID");
+      sheet.getRange(i + 1, colErr).setValue("Invalid Indian mobile number format");
     } else if (consent !== "YES" && consent !== "TRUE") {
-      sheet.getRange(i + 1, 6).setValue("SKIPPED");
-      sheet.getRange(i + 1, 7).setValue("No customer consent");
+      sheet.getRange(i + 1, colVal).setValue("SKIPPED");
+      sheet.getRange(i + 1, colErr).setValue("No customer consent");
+    } else if (optOut === "YES" || optOut === "TRUE") {
+      sheet.getRange(i + 1, colVal).setValue("SKIPPED");
+      sheet.getRange(i + 1, colErr).setValue("Customer opted out");
     } else if (active !== "YES" && active !== "TRUE") {
-      sheet.getRange(i + 1, 6).setValue("SKIPPED");
-      sheet.getRange(i + 1, 7).setValue("Customer is inactive");
+      sheet.getRange(i + 1, colVal).setValue("SKIPPED");
+      sheet.getRange(i + 1, colErr).setValue("Customer is inactive");
     } else {
-      sheet.getRange(i + 1, 6).setValue("VALID");
-      sheet.getRange(i + 1, 7).setValue("");
-      sheet.getRange(i + 1, 3).setValue(normalizedPhone);
+      sheet.getRange(i + 1, colVal).setValue("VALID");
+      sheet.getRange(i + 1, colErr).setValue("");
+      sheet.getRange(i + 1, colPhone).setValue(normalizedPhone);
     }
   }
 }
@@ -88,15 +121,18 @@ function deduplicateCustomers() {
   var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("CUSTOMERS");
   if (!sheet) return;
+  var schema = getCustomersSchemaMap(sheet);
+  if (!schema) throw new Error("Failsafe: Malformed CUSTOMERS schema detected. Halting deduplication.");
+  var map = schema.map;
   var data = sheet.getDataRange().getValues();
   var seen = {};
   for (var i = 1; i < data.length; i++) {
-    var phone = data[i][2];
-    var status = data[i][5];
+    var phone = data[i][map["phone"]];
+    var status = data[i][map["validation_status"]];
     if (status !== "VALID") continue;
     if (seen[phone]) {
-      sheet.getRange(i + 1, 6).setValue("DUPLICATE");
-      sheet.getRange(i + 1, 7).setValue("Duplicate customer entry based on phone");
+      sheet.getRange(i + 1, map["validation_status"] + 1).setValue("DUPLICATE");
+      sheet.getRange(i + 1, map["error"] + 1).setValue("Duplicate customer entry based on phone");
     } else seen[phone] = true;
   }
 }
@@ -106,12 +142,15 @@ function createCampaign(campaignId, name, greeting) {
   var compSheet = ss.getSheetByName("CAMPAIGNS");
   compSheet.appendRow([campaignId, name, greeting, "DRAFT", new Date().toISOString(), "", 0, 0, 0, 0]);
   var custSheet = ss.getSheetByName("CUSTOMERS");
+  var schema = getCustomersSchemaMap(custSheet);
+  if (!schema) throw new Error("Failsafe: Malformed CUSTOMERS schema detected. Cannot create campaign.");
+  var map = schema.map;
   var queueSheet = ss.getSheetByName("CALL_QUEUE");
   var custData = custSheet.getDataRange().getValues();
   var total = 0;
   for (var i = 1; i < custData.length; i++) {
-    if (custData[i][5] === "VALID") {
-      queueSheet.appendRow(["Q-" + campaignId + "-" + custData[i][0], campaignId, custData[i][0], custData[i][2], "PENDING", 0, "", "", "", ""]);
+    if (custData[i][map["validation_status"]] === "VALID") {
+      queueSheet.appendRow(["Q-" + campaignId + "-" + custData[i][map["customer_id"]], campaignId, custData[i][map["customer_id"]], custData[i][map["phone"]], "PENDING", 0, "", "", "", ""]);
       total++;
     }
   }
@@ -288,6 +327,30 @@ async function runCampaignBatch(campaignId) {
         customer.status === "COMPLETED" ? "SUCCESS" : "FAILED",
         customer.call_duration || 0, customer.call_result || "error", customer.error || ""
       ]);
+
+      var resultStr = String(customer.call_result || "").toLowerCase();
+      var errorStr = String(customer.error || "").toLowerCase();
+      if (resultStr.match(/(opt_out|opt-out|dnd|do not call|stop calling|remove my number|no more calls)/) ||
+          errorStr.match(/(opt_out|opt-out|dnd|do not call|stop calling|remove my number|no more calls)/)) {
+        var custSheet = ss.getSheetByName("CUSTOMERS");
+        var schema = getCustomersSchemaMap(custSheet);
+        if (schema) {
+          var custData = custSheet.getDataRange().getValues();
+          var map = schema.map;
+          for (var c = 1; c < custData.length; c++) {
+            if (custData[c][map["customer_id"]] === customer.id) {
+              if (schema.version === 2) {
+                custSheet.getRange(c + 1, map["opt_out_status"] + 1).setValue("YES");
+                custSheet.getRange(c + 1, map["opt_out_timestamp"] + 1).setValue(new Date().toISOString());
+                custSheet.getRange(c + 1, map["opt_out_source"] + 1).setValue("Campaign: " + campaignId);
+              }
+              custSheet.getRange(c + 1, map["validation_status"] + 1).setValue("SKIPPED");
+              custSheet.getRange(c + 1, map["error"] + 1).setValue("Customer opted out during call" + (schema.version === 1 ? " (opt-out fields unavailable in V1 schema)" : ""));
+              break;
+            }
+          }
+        }
+      }
     }
 
     getCampaignStatus(campaignId);
@@ -390,6 +453,7 @@ if (typeof module !== 'undefined' && module.exports) {
     getCampaignStatus: getCampaignStatus,
     resetDryRun: resetDryRun,
     resetTestCampaignForRetest: resetTestCampaignForRetest,
-    readScriptProperty: readScriptProperty
+    readScriptProperty: readScriptProperty,
+    getCustomersSchemaMap: getCustomersSchemaMap
   };
 }
