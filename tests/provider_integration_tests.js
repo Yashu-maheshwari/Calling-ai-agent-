@@ -121,62 +121,52 @@ async function main() {
   try { await testAdapter1.initiateCall(undefined, {}); } catch (e) { errorCount++; }
   assert.strictEqual(errorCount, 3);
 
-  // 7) Batch size safety logic and settings validation
+  // 7) Global pacing safety: one call at a time + global daily cap.
   const settingsSheet = global.SpreadsheetApp.getSheetByName('SETTINGS');
-  
-  // Set invalid/blank batch size and verify safe default is logged/used
   settingsSheet.data = [
-    ['active_campaign_id', 'PROVIDER-DRY-RUN'],
-    ['max_attempts', 3],
-    ['batch_size', 'abc']
+    ['daily_call_limit', '2'],
+    ['min_gap_seconds', '60'],
+    ['max_gap_seconds', '60'],
+    ['start_time', '00:00'],
+    ['end_time', '23:59'],
+    ['daily_calls', '0'],
+    ['daily_call_date', ''],
+    ['next_call_after', ''],
+    ['active_run_id', ''],
+    ['active_campaign_id', ''],
+    ['active_customer_id', ''],
+    ['active_queue_id', ''],
+    ['last_scheduled_campaign_id', '']
   ];
-  
+
   const customerSheet2 = global.SpreadsheetApp.getSheetByName('CUSTOMERS');
   customerSheet2.clear();
   customerSheet2.appendRow(['customer_id', 'customer_name', 'phone', 'consent_status', 'consent_source', 'consent_timestamp', 'consent_purpose', 'active', 'opt_out_status', 'opt_out_timestamp', 'opt_out_source', 'validation_status', 'error']);
-  for (let i = 1; i <= 15; i++) {
+  for (let i = 1; i <= 6; i++) {
     customerSheet2.appendRow([`C-${i}`, `Customer_${i}`, `99999${String(i).padStart(5, '0')}`, 'YES', 'WEB', '2026', 'Promo', 'YES', 'NO', '', '', 'VALID', '']);
   }
-  
-  // Create a new campaign to test batch size bounds
-  CodeGS.createCampaign('BATCH-SIZE-ABC', 'Batch test ABC', 'Hello');
-  CodeGS.approveCampaign('BATCH-SIZE-ABC');
-  
-  // If batch_size is 'abc' (invalid), it should default to 10.
-  const batchResultAbc = await CodeGS.runCampaignBatch('BATCH-SIZE-ABC');
-  assert.strictEqual(batchResultAbc.processed, 10); // Defaults to 10
-  
-  // Verify batch_size=1 restricts to exactly 1 processed customer
-  settingsSheet.data = [
-    ['active_campaign_id', 'BATCH-SIZE-ONE'],
-    ['max_attempts', 3],
-    ['batch_size', ' 1 '] // string with spaces
-  ];
-  CodeGS.createCampaign('BATCH-SIZE-ONE', 'Batch test 1', 'Hello');
-  CodeGS.approveCampaign('BATCH-SIZE-ONE');
-  const batchResultOne = await CodeGS.runCampaignBatch('BATCH-SIZE-ONE');
-  assert.strictEqual(batchResultOne.processed, 1); // Restricts to 1
 
-  // Verify batch_size normalization of keys with spaces and mixed casing
-  settingsSheet.data = [
-    ['active_campaign_id', 'BATCH-SIZE-NORMALIZATION'],
-    ['max_attempts', 3],
-    ['batch_size ', '1'] // key trailing space
-  ];
-  CodeGS.createCampaign('BATCH-SIZE-NORMALIZATION', 'Batch test normal space', 'Hello');
-  CodeGS.approveCampaign('BATCH-SIZE-NORMALIZATION');
-  const batchResultNormalSpace = await CodeGS.runCampaignBatch('BATCH-SIZE-NORMALIZATION');
-  assert.strictEqual(batchResultNormalSpace.processed, 1);
+  CodeGS.createCampaign('PACE-A', 'Pacing A', 'Hello A');
+  CodeGS.createCampaign('PACE-B', 'Pacing B', 'Hello B');
+  CodeGS.approveCampaign('PACE-A');
+  CodeGS.approveCampaign('PACE-B');
 
-  settingsSheet.data = [
-    ['active_campaign_id', 'BATCH-SIZE-CASE'],
-    ['max_attempts', 3],
-    ['Batch_Size', '1'] // key mixed case
-  ];
-  CodeGS.createCampaign('BATCH-SIZE-CASE', 'Batch test normal case', 'Hello');
-  CodeGS.approveCampaign('BATCH-SIZE-CASE');
-  const batchResultNormalCase = await CodeGS.runCampaignBatch('BATCH-SIZE-CASE');
-  assert.strictEqual(batchResultNormalCase.processed, 1);
+  // First scheduler run starts exactly one call.
+  const pace1 = await CodeGS.runScheduledCampaigns();
+  assert.strictEqual(pace1.status, 'INITIATED');
+  assert.strictEqual(pace1.processed, 1);
+
+  // Second run reconciles call #1 and starts exactly one call from the other campaign.
+  const pace2 = await CodeGS.runScheduledCampaigns();
+  assert.strictEqual(pace2.status, 'INITIATED');
+  assert.strictEqual(pace2.processed, 1);
+
+  // Third run reconciles call #2 but global daily cap prevents call #3.
+  const pace3 = await CodeGS.runScheduledCampaigns();
+  assert.strictEqual(pace3.status, 'DAILY_LIMIT');
+  assert.strictEqual(pace3.processed, 0);
+
+  console.log('[PASS] Global daily call cap + single-active-call pacing');
 
   console.log('[PASS] Mock provider path + DRY_RUN safety');
   console.log('[PASS] Dograh adapter selection/configuration contract');
