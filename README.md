@@ -563,7 +563,36 @@ That is the next implementation task.
 
 ---
 
-## Project Repository
+## 20. Detailed Dograh + AWS + Cost Guide
+
+For the deeper operational history and owner guide, read:
+
+**docs/DOGRAH_AWS_AND_COST_GUIDE.md**
+
+It covers:
+
+- exactly how Google Apps Script connects to Dograh;
+- current Dograh version and API endpoint;
+- the Dograh agent/workflow;
+- AWS EC2 and security-group architecture;
+- why the dashboard uses localhost:3010;
+- how the SSH tunnel works;
+- historical Exotel configuration;
+- how the future telephony provider fits in;
+- how to host Dograh locally;
+- how to migrate from AWS to local safely;
+- possible AWS, AI, storage and telephony costs;
+- cost-cutting strategy;
+- STOP vs TERMINATE on AWS;
+- AWS billing protection;
+- common future failure points;
+- production vs local-hosting decisions.
+
+This file is the deeper technical memory. The README remains the simple owner-level map.
+
+---
+
+## 21. Project Repository
 
 GitHub source of truth:
 
