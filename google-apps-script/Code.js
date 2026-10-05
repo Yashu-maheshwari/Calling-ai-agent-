@@ -42,10 +42,22 @@ function setupSheets() {
   var settingsSheet = ss.getSheetByName("SETTINGS");
   settingsSheet.appendRow(["dry_run", "true"]);
   settingsSheet.appendRow(["max_attempts", "3"]);
-  settingsSheet.appendRow(["batch_size", "10"]);
-  settingsSheet.appendRow(["gap_seconds", "0"]);
+  settingsSheet.appendRow(["batch_size", "1"]);
+  settingsSheet.appendRow(["gap_seconds", "240"]);
   settingsSheet.appendRow(["start_time", "09:00"]);
   settingsSheet.appendRow(["end_time", "20:00"]);
+  // Compliance-first pacing controls. Global across ALL campaigns.
+  settingsSheet.appendRow(["daily_call_limit", "100"]);
+  settingsSheet.appendRow(["min_gap_seconds", "240"]);
+  settingsSheet.appendRow(["max_gap_seconds", "480"]);
+  settingsSheet.appendRow(["daily_calls", "0"]);
+  settingsSheet.appendRow(["daily_call_date", ""]);
+  settingsSheet.appendRow(["next_call_after", ""]);
+  settingsSheet.appendRow(["active_run_id", ""]);
+  settingsSheet.appendRow(["active_campaign_id", ""]);
+  settingsSheet.appendRow(["active_customer_id", ""]);
+  settingsSheet.appendRow(["active_queue_id", ""]);
+  settingsSheet.appendRow(["last_scheduled_campaign_id", ""]);
 }
 
 function validateIndianMobile(phone) {
