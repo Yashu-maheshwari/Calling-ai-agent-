@@ -205,17 +205,22 @@ function readScriptProperty(name) {
  * DRY_RUN is the authoritative current safety switch.
  */
 async function runCampaignBatch(campaignId) {
+  // Compliance-first execution model:
+  // - GLOBAL daily cap across all campaigns.
+  // - ONE active PSTN call at a time.
+  // - Randomized gap between call initiations.
+  // - Approved campaign hours only.
+  // - Existing consent/opt-out gates remain mandatory.
+  // This pacing reduces burst traffic; it does NOT make an otherwise non-compliant
+  // campaign compliant or guarantee that a carrier will not classify/report spam.
+
   var lock;
   if (typeof LockService !== 'undefined') {
     lock = LockService.getScriptLock();
     try {
-      var hasLock = lock.tryLock(10000); // 10 seconds timeout
-      if (!hasLock) {
-        if (typeof Logger !== 'undefined') Logger.log("Could not acquire script lock. Another execution is in progress.");
-        return { status: "LOCKED", message: "Concurrent execution block. Lock not acquired.", processed: 0 };
-      }
+      var hasLock = lock.tryLock(10000);
+      if (!hasLock) return { status: "LOCKED", processed: 0 };
     } catch (e) {
-      if (typeof Logger !== 'undefined') Logger.log("Lock acquisition error: " + e.message);
       return { status: "LOCKED", message: "Lock error: " + e.message, processed: 0 };
     }
   }
@@ -230,137 +235,360 @@ async function runCampaignBatch(campaignId) {
       if (key) settings[key] = settingsData[i][1];
     }
 
-    campaignId = campaignId || settings["active_campaign_id"];
-    var campSheet = ss.getSheetByName("CAMPAIGNS");
-    var campData = campSheet.getDataRange().getValues();
-    if (!campaignId && campData.length > 1) campaignId = campData[campData.length - 1][0];
-
-    var maxAttempts = Number(settings["max_attempts"] || 3);
-    if (isNaN(maxAttempts) || maxAttempts <= 0) maxAttempts = 3;
-
-    var rawBatch = settings["batch_size"];
-    var batchSize = 10; // safe default
-    if (rawBatch !== undefined && rawBatch !== null) {
-      var parsedBatch = parseInt(String(rawBatch).trim(), 10);
-      if (!isNaN(parsedBatch) && parsedBatch > 0) {
-        batchSize = parsedBatch;
-      }
+    function settingNumber(key, fallback) {
+      var n = Number(settings[key]);
+      return isFinite(n) && n >= 0 ? n : fallback;
     }
-    if (typeof Logger !== 'undefined') Logger.log("Resolved batch_size at runtime: " + batchSize);
 
-    var isApproved = false;
-    var campRowIdx = -1;
-    var greeting = "";
+    function settingText(key, fallback) {
+      var v = String(settings[key] === undefined || settings[key] === null ? '' : settings[key]).trim();
+      return v || fallback;
+    }
 
-    for (var j = 1; j < campData.length; j++) {
-      if (campData[j][0] === campaignId) {
-        var normStatus = String(campData[j][3]).trim().toUpperCase();
-        if (normStatus === "APPROVED" || normStatus === "RUNNING") {
-          isApproved = true;
-          campRowIdx = j + 1;
-          greeting = campData[j][2];
-          campSheet.getRange(campRowIdx, 4).setValue("RUNNING");
+    function setSetting(key, value) {
+      var data = settingsSheet.getDataRange().getValues();
+      for (var x = 1; x < data.length; x++) {
+        if (String(data[x][0]).trim().toLowerCase() === key.toLowerCase()) {
+          settingsSheet.getRange(x + 1, 2).setValue(String(value));
+          settings[key.toLowerCase()] = String(value);
+          return;
         }
-        break;
       }
-    }
-    if (!isApproved) return { status: "PAUSED", provider: DRY_RUN ? "MOCK" : "DOGRAH", dryRun: DRY_RUN, processed: 0 };
-
-    var queueSheet = ss.getSheetByName("CALL_QUEUE");
-    var queueData = queueSheet.getDataRange().getValues();
-    var logSheet = ss.getSheetByName("CALL_LOG");
-    var customers = [];
-
-    for (var temp = 1; temp < queueData.length; temp++) {
-      var rawQCampId = queueData[temp][1];
-      var rawQStatus = String(queueData[temp][4]).trim().toUpperCase();
-      var rawQAttempts = Number(queueData[temp][5] || 0);
-      if (String(rawQCampId).trim() !== String(campaignId).trim()) continue;
-      if (rawQStatus === "PENDING" || (rawQStatus === "FAILED" && rawQAttempts < maxAttempts)) {
-        customers.push({
-          id: queueData[temp][2],
-          phone: queueData[temp][3],
-          customer_name: "Customer " + queueData[temp][2],
-          greeting: greeting,
-          status: rawQStatus,
-          attempts: rawQAttempts,
-          call_duration: 0,
-          call_result: "",
-          error: "",
-          rowIndex: temp + 1
-        });
-      }
-      if (customers.length >= batchSize) break;
+      settingsSheet.appendRow([key, String(value)]);
+      settings[key.toLowerCase()] = String(value);
     }
 
-    // Safety rule: settings cannot override DRY_RUN=true. Live mode reads credentials only from Script Properties.
-    var adapter;
-    if (DRY_RUN === true) {
-      adapter = new MockTelephonyAdapter();
-    } else {
+    function parseTimeToMinutes(value, fallback) {
+      var parts = String(value || '').split(':');
+      if (parts.length !== 2) return fallback;
+      var h = Number(parts[0]), m = Number(parts[1]);
+      if (!isFinite(h) || !isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) return fallback;
+      return h * 60 + m;
+    }
+
+    function currentMinuteOfDay(date) {
+      return date.getHours() * 60 + date.getMinutes();
+    }
+
+    function isWithinHours(date) {
+      var startMin = parseTimeToMinutes(settingText("start_time", "09:00"), 540);
+      var endMin = parseTimeToMinutes(settingText("end_time", "20:00"), 1200);
+      var nowMin = currentMinuteOfDay(date);
+      return nowMin >= startMin && nowMin <= endMin;
+    }
+
+    function todayKey(date) {
+      return Utilities.formatDate(date, Session.getScriptTimeZone() || "Asia/Kolkata", "yyyy-MM-dd");
+    }
+
+    function refreshDailyCounter(now) {
+      var today = todayKey(now);
+      var savedDate = settingText("daily_call_date", "");
+      if (savedDate !== today) {
+        setSetting("daily_call_date", today);
+        setSetting("daily_calls", "0");
+        return 0;
+      }
+      return Math.max(0, Math.floor(settingNumber("daily_calls", 0)));
+    }
+
+    function randomGapSeconds() {
+      var minGap = Math.max(60, Math.floor(settingNumber("min_gap_seconds", 240)));
+      var maxGap = Math.max(minGap, Math.floor(settingNumber("max_gap_seconds", 480)));
+      return minGap + Math.floor(Math.random() * (maxGap - minGap + 1));
+    }
+
+    function clearActiveCallState() {
+      setSetting("active_run_id", "");
+      setSetting("active_campaign_id", "");
+      setSetting("active_customer_id", "");
+      setSetting("active_queue_id", "");
+    }
+
+    function buildAdapter() {
+      if (DRY_RUN === true) return new MockTelephonyAdapter();
       var apiEndpoint = readScriptProperty('DOGRAH_API_ENDPOINT');
       var apiKey = readScriptProperty('DOGRAH_API_KEY');
       var workflowId = Number(readScriptProperty('DOGRAH_WORKFLOW_ID') || 1);
       if (!apiEndpoint || !apiKey) throw new Error('Dograh API endpoint/key are not configured in Script Properties');
-      adapter = new DograhTelephonyAdapter({ apiEndpoint: apiEndpoint, apiKey: apiKey, workflowId: workflowId });
+      return new DograhTelephonyAdapter({ apiEndpoint: apiEndpoint, apiKey: apiKey, workflowId: workflowId });
     }
 
-    var queueEngine = new CampaignQueueEngine(adapter, {
-      maxAttempts: maxAttempts,
-      batchSize: batchSize,
-      gapBetweenCallsMs: 0
-    });
+    function findQueueRow(queueData, queueId, customerId, campaignId) {
+      for (var q = 1; q < queueData.length; q++) {
+        if (queueId && String(queueData[q][0]) === String(queueId)) return q + 1;
+        if (String(queueData[q][1]) === String(campaignId) &&
+            String(queueData[q][2]) === String(customerId)) return q + 1;
+      }
+      return -1;
+    }
 
-    await queueEngine.processBatch(customers, "APPROVED");
+    function markOptOutIfNeeded(customerId, campaignId, result, error) {
+      var resultStr = String(result || "").toLowerCase();
+      var errorStr = String(error || "").toLowerCase();
+      if (!resultStr.match(/(opt_out|opt-out|dnd|do not call|stop calling|remove my number|no more calls)/) &&
+          !errorStr.match(/(opt_out|opt-out|dnd|do not call|stop calling|remove my number|no more calls)/)) return;
 
-    for (var k = 0; k < customers.length; k++) {
-      var customer = customers[k];
-      if (customer.status !== "COMPLETED" && customer.status !== "FAILED") continue;
-      var row = customer.rowIndex;
-      queueSheet.getRange(row, 5).setValue(customer.status);
-      queueSheet.getRange(row, 6).setValue(customer.attempts);
-      queueSheet.getRange(row, 7).setValue(new Date().toISOString());
-      queueSheet.getRange(row, 9).setValue(customer.call_result || "error");
-      queueSheet.getRange(row, 10).setValue(customer.error || "");
-      logSheet.appendRow([
-        new Date().toISOString(), campaignId, customer.id,
-        customer.status === "COMPLETED" ? "SUCCESS" : "FAILED",
-        customer.call_duration || 0, customer.call_result || "error", customer.error || ""
-      ]);
-
-      var resultStr = String(customer.call_result || "").toLowerCase();
-      var errorStr = String(customer.error || "").toLowerCase();
-      if (resultStr.match(/(opt_out|opt-out|dnd|do not call|stop calling|remove my number|no more calls)/) ||
-          errorStr.match(/(opt_out|opt-out|dnd|do not call|stop calling|remove my number|no more calls)/)) {
-        var custSheet = ss.getSheetByName("CUSTOMERS");
-        var schema = getCustomersSchemaMap(custSheet);
-        if (schema) {
-          var custData = custSheet.getDataRange().getValues();
-          var map = schema.map;
-          for (var c = 1; c < custData.length; c++) {
-            if (custData[c][map["customer_id"]] === customer.id) {
-              if (schema.version === 2) {
-                custSheet.getRange(c + 1, map["opt_out_status"] + 1).setValue("YES");
-                custSheet.getRange(c + 1, map["opt_out_timestamp"] + 1).setValue(new Date().toISOString());
-                custSheet.getRange(c + 1, map["opt_out_source"] + 1).setValue("Campaign: " + campaignId);
-              }
-              custSheet.getRange(c + 1, map["validation_status"] + 1).setValue("SKIPPED");
-              custSheet.getRange(c + 1, map["error"] + 1).setValue("Customer opted out during call" + (schema.version === 1 ? " (opt-out fields unavailable in V1 schema)" : ""));
-              break;
-            }
+      var custSheet = ss.getSheetByName("CUSTOMERS");
+      var schema = getCustomersSchemaMap(custSheet);
+      if (!schema) return;
+      var custData = custSheet.getDataRange().getValues();
+      var map = schema.map;
+      for (var c = 1; c < custData.length; c++) {
+        if (String(custData[c][map["customer_id"]]) === String(customerId)) {
+          if (schema.version === 2) {
+            custSheet.getRange(c + 1, map["opt_out_status"] + 1).setValue("YES");
+            custSheet.getRange(c + 1, map["opt_out_timestamp"] + 1).setValue(new Date().toISOString());
+            custSheet.getRange(c + 1, map["opt_out_source"] + 1).setValue("Campaign: " + campaignId);
           }
+          custSheet.getRange(c + 1, map["validation_status"] + 1).setValue("SKIPPED");
+          custSheet.getRange(c + 1, map["error"] + 1).setValue("Customer opted out during call");
+          return;
         }
       }
     }
 
-    getCampaignStatus(campaignId);
-    if (typeof SpreadsheetApp !== 'undefined' && typeof SpreadsheetApp.flush === 'function') SpreadsheetApp.flush();
-    return { status: "RUNNING", provider: DRY_RUN ? "MOCK" : "DOGRAH", dryRun: DRY_RUN, processed: customers.length };
+    function finalizeActiveCall(adapter) {
+      var activeRunId = settingText("active_run_id", "");
+      if (!activeRunId) return { active: false, completed: false };
+
+      var activeCampaignId = settingText("active_campaign_id", "");
+      var activeCustomerId = settingText("active_customer_id", "");
+      var activeQueueId = settingText("active_queue_id", "");
+      if (!activeCampaignId || !activeCustomerId || !activeQueueId) {
+        clearActiveCallState();
+        return { active: false, completed: false, error: "Incomplete active-call state cleared" };
+      }
+
+      var done = false;
+      try {
+        done = await adapter.getCallStatus(activeRunId);
+      } catch (e) {
+        return { active: true, completed: false, error: "Active call status check failed: " + e.message };
+      }
+
+      if (!done) return { active: true, completed: false };
+
+      var result = await adapter.getCallResult(activeRunId);
+      var queueSheet = ss.getSheetByName("CALL_QUEUE");
+      var logSheet = ss.getSheetByName("CALL_LOG");
+      var queueData = queueSheet.getDataRange().getValues();
+      var row = findQueueRow(queueData, activeQueueId, activeCustomerId, activeCampaignId);
+
+      var finalStatus = String(result.call_result || "").toLowerCase() === "completed" ? "COMPLETED" : "FAILED";
+      var finalError = finalStatus === "FAILED" ? "Call failed with disposition: " + String(result.call_result || "unknown") : "";
+
+      if (row > 0) {
+        queueSheet.getRange(row, 5).setValue(finalStatus);
+        queueSheet.getRange(row, 7).setValue(new Date().toISOString());
+        queueSheet.getRange(row, 9).setValue(result.call_result || "error");
+        queueSheet.getRange(row, 10).setValue(finalError);
+      }
+
+      logSheet.appendRow([
+        new Date().toISOString(), activeCampaignId, activeCustomerId,
+        finalStatus === "COMPLETED" ? "SUCCESS" : "FAILED",
+        result.call_duration || 0, result.call_result || "error", finalError
+      ]);
+
+      markOptOutIfNeeded(activeCustomerId, activeCampaignId, result.call_result, finalError);
+      clearActiveCallState();
+      getCampaignStatus(activeCampaignId);
+      return { active: false, completed: true, campaignId: activeCampaignId, customerId: activeCustomerId };
+    }
+
+    var now = new Date();
+    var dailyLimit = Math.max(1, Math.floor(settingNumber("daily_call_limit", 100)));
+    var dailyCalls = refreshDailyCounter(now);
+
+    // Always reconcile the previous call first. This guarantees max ONE active call globally.
+    var adapter = buildAdapter();
+    var reconciliation = await finalizeActiveCall(adapter);
+    if (reconciliation.active) {
+      return { status: "ACTIVE_CALL", message: "Previous call is still running; no new call started.", processed: 0 };
+    }
+
+    now = new Date();
+    dailyCalls = refreshDailyCounter(now);
+
+    if (dailyCalls >= dailyLimit) {
+      return { status: "DAILY_LIMIT", dailyCalls: dailyCalls, dailyLimit: dailyLimit, processed: 0 };
+    }
+
+    var nextCallAfterText = settingText("next_call_after", "");
+    if (nextCallAfterText) {
+      var nextCallAfter = new Date(nextCallAfterText);
+      if (!isNaN(nextCallAfter.getTime()) && now.getTime() < nextCallAfter.getTime()) {
+        return { status: "WAITING_GAP", next_call_after: nextCallAfter.toISOString(), dailyCalls: dailyCalls, processed: 0 };
+      }
+    }
+
+    if (!isWithinHours(now)) {
+      return { status: "OUTSIDE_HOURS", processed: 0 };
+    }
+
+    var campSheet = ss.getSheetByName("CAMPAIGNS");
+    var campData = campSheet.getDataRange().getValues();
+    campaignId = campaignId || settingText("active_campaign_id", "");
+    
+    // If no campaign was explicitly requested, use round-robin among APPROVED/RUNNING campaigns.
+    if (!campaignId) {
+      var activeIds = [];
+      for (var a = 1; a < campData.length; a++) {
+        var st = String(campData[a][3] || "").trim().toUpperCase();
+        if (st === "APPROVED" || st === "RUNNING") activeIds.push(String(campData[a][0]));
+      }
+      if (activeIds.length === 0) return { status: "NO_ACTIVE_CAMPAIGN", processed: 0 };
+
+      var lastCampaign = settingText("last_scheduled_campaign_id", "");
+      var idx = activeIds.indexOf(lastCampaign);
+      campaignId = activeIds[(idx + 1) % activeIds.length];
+    }
+
+    var isApproved = false;
+    var greeting = "";
+    for (var j = 1; j < campData.length; j++) {
+      if (String(campData[j][0]) === String(campaignId)) {
+        var normStatus = String(campData[j][3]).trim().toUpperCase();
+        if (normStatus === "APPROVED" || normStatus === "RUNNING") {
+          isApproved = true;
+          greeting = campData[j][2];
+          campSheet.getRange(j + 1, 4).setValue("RUNNING");
+        }
+        break;
+      }
+    }
+    if (!isApproved) return { status: "PAUSED", processed: 0 };
+
+    var maxAttempts = Math.max(1, Math.floor(settingNumber("max_attempts", 3)));
+    var queueSheet = ss.getSheetByName("CALL_QUEUE");
+    var queueData = queueSheet.getDataRange().getValues();
+    var selected = null;
+
+    for (var q = 1; q < queueData.length; q++) {
+      var qCamp = String(queueData[q][1]).trim();
+      var qStatus = String(queueData[q][4]).trim().toUpperCase();
+      var qAttempts = Number(queueData[q][5] || 0);
+      if (qCamp !== String(campaignId).trim()) continue;
+      if (qStatus !== "PENDING" && !(qStatus === "FAILED" && qAttempts < maxAttempts)) continue;
+      selected = {
+        queueId: queueData[q][0],
+        customerId: queueData[q][2],
+        phone: queueData[q][3],
+        rowIndex: q + 1,
+        attempts: qAttempts
+      };
+      break;
+    }
+
+    if (!selected) {
+      getCampaignStatus(campaignId);
+      return { status: "CAMPAIGN_EMPTY", campaignId: campaignId, processed: 0 };
+    }
+
+    // Reserve the queue row BEFORE the network call.
+    selected.attempts += 1;
+    queueSheet.getRange(selected.rowIndex, 5).setValue("RUNNING");
+    queueSheet.getRange(selected.rowIndex, 6).setValue(selected.attempts);
+    queueSheet.getRange(selected.rowIndex, 7).setValue(now.toISOString());
+
+    var runId;
+    try {
+      runId = await adapter.initiateCall(selected.phone, {
+        customer_name: "Customer " + selected.customerId,
+        greeting: greeting
+      });
+    } catch (err) {
+      queueSheet.getRange(selected.rowIndex, 5).setValue("FAILED");
+      queueSheet.getRange(selected.rowIndex, 9).setValue("error");
+      queueSheet.getRange(selected.rowIndex, 10).setValue(err.message);
+      queueSheet.getRange(selected.rowIndex, 7).setValue(new Date().toISOString());
+
+      ss.getSheetByName("CALL_LOG").appendRow([
+        new Date().toISOString(), campaignId, selected.customerId,
+        "FAILED", 0, "error", err.message
+      ]);
+
+      setSetting("daily_calls", String(dailyCalls + 1));
+      setSetting("next_call_after", new Date(Date.now() + randomGapSeconds() * 1000).toISOString());
+      setSetting("last_scheduled_campaign_id", String(campaignId));
+      return { status: "INITIATION_FAILED", campaignId: campaignId, customerId: selected.customerId, processed: 1 };
+    }
+
+    // Count the attempt immediately. If the script crashes after initiation, we must not duplicate the call.
+    var gapSeconds = randomGapSeconds();
+    setSetting("daily_calls", String(dailyCalls + 1));
+    setSetting("next_call_after", new Date(Date.now() + gapSeconds * 1000).toISOString());
+    setSetting("active_run_id", runId);
+    setSetting("active_campaign_id", String(campaignId));
+    setSetting("active_customer_id", String(selected.customerId));
+    setSetting("active_queue_id", String(selected.queueId));
+    setSetting("last_scheduled_campaign_id", String(campaignId));
+
+    return {
+      status: "INITIATED",
+      campaignId: campaignId,
+      customerId: selected.customerId,
+      runId: runId,
+      dailyCalls: dailyCalls + 1,
+      dailyLimit: dailyLimit,
+      next_call_after: new Date(Date.now() + gapSeconds * 1000).toISOString(),
+      processed: 1
+    };
   } finally {
-    if (lock && typeof LockService !== 'undefined') {
-      lock.releaseLock();
+    if (lock && typeof LockService !== 'undefined') lock.releaseLock();
+  }
+}
+
+/**
+ * Scheduler entry point. It is intentionally global: multiple campaigns share
+ * the same daily cap, gap and single-active-call safety gate.
+ */
+function runScheduledCampaigns() {
+  return runCampaignBatch("");
+}
+
+/**
+ * Creates exactly one 5-minute time-driven scheduler trigger.
+ * The trigger only wakes the queue; pacing and daily caps are enforced in code.
+ */
+function installSafeCampaignScheduler() {
+  if (typeof ScriptApp === 'undefined') throw new Error("ScriptApp unavailable");
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === "runScheduledCampaigns") {
+      ScriptApp.deleteTrigger(triggers[i]);
     }
   }
+  ScriptApp.newTrigger("runScheduledCampaigns").timeBased().everyMinutes(5).create();
+  return "Safe scheduler installed: every 5 minutes, one active call max, global daily cap enforced.";
+}
+
+function stopSafeCampaignScheduler() {
+  if (typeof ScriptApp === 'undefined') throw new Error("ScriptApp unavailable");
+  var removed = 0;
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === "runScheduledCampaigns") {
+      ScriptApp.deleteTrigger(triggers[i]);
+      removed++;
+    }
+  }
+  return "Safe scheduler stopped. Removed triggers: " + removed;
+}
+
+function resetDailyPacingCounter() {
+  var ss = getSpreadsheet();
+  var settingsSheet = ss.getSheetByName("SETTINGS");
+  var data = settingsSheet.getDataRange().getValues();
+  var today = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || "Asia/Kolkata", "yyyy-MM-dd");
+  for (var i = 1; i < data.length; i++) {
+    var key = String(data[i][0]).trim().toLowerCase();
+    if (key === "daily_call_date") settingsSheet.getRange(i + 1, 2).setValue(today);
+    if (key === "daily_calls") settingsSheet.getRange(i + 1, 2).setValue("0");
+    if (key === "next_call_after") settingsSheet.getRange(i + 1, 2).setValue("");
+  }
+  return "Daily pacing counter reset for " + today;
 }
 
 function getCampaignStatus(campaignId) {
@@ -454,6 +682,10 @@ if (typeof module !== 'undefined' && module.exports) {
     resetDryRun: resetDryRun,
     resetTestCampaignForRetest: resetTestCampaignForRetest,
     readScriptProperty: readScriptProperty,
-    getCustomersSchemaMap: getCustomersSchemaMap
+    getCustomersSchemaMap: getCustomersSchemaMap,
+    runScheduledCampaigns: runScheduledCampaigns,
+    installSafeCampaignScheduler: installSafeCampaignScheduler,
+    stopSafeCampaignScheduler: stopSafeCampaignScheduler,
+    resetDailyPacingCounter: resetDailyPacingCounter
   };
 }
