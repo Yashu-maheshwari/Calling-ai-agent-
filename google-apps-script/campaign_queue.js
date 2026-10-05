@@ -8,9 +8,9 @@ class CampaignQueueEngine {
   constructor(telephonyAdapter, config = {}) {
     this.adapter = telephonyAdapter;
     this.maxAttempts = config.maxAttempts || 3;
-    this.batchSize = config.batchSize || 10;
+    this.batchSize = config.batchSize || 1;
     this.timeWindow = config.timeWindow || { start: "09:00", end: "20:00" };
-    this.gapBetweenCallsMs = config.gapBetweenCallsMs !== undefined ? config.gapBetweenCallsMs : 1000;
+    this.gapBetweenCallsMs = config.gapBetweenCallsMs !== undefined ? config.gapBetweenCallsMs : 240000;
   }
 
   /**
@@ -84,84 +84,73 @@ class CampaignQueueEngine {
     }
 
     let processedCount = 0;
-    const activeCalls = [];
 
+    // Safety-first: process calls SEQUENTIALLY, never concurrently.
+    // The caller may still configure a batch size, but only one PSTN call is
+    // allowed to be active at a time in this queue engine.
     for (const customer of customers) {
       if (processedCount >= this.batchSize) break;
 
-      // Only run pending rows or retry eligible failed calls
-      const isEligible = customer.status === 'PENDING' || 
+      const isEligible = customer.status === 'PENDING' ||
                         (customer.status === 'FAILED' && customer.attempts < this.maxAttempts);
-
       if (!isEligible) continue;
 
       customer.status = 'QUEUED';
       processedCount++;
 
-      // Trigger adapter call (Mock or Real depending on binding)
-      const promise = (async (row) => {
-        try {
-          row.status = 'RUNNING';
-          row.attempts = (row.attempts || 0) + 1;
-          row.last_call_time = new Date().toISOString();
+      try {
+        customer.status = 'RUNNING';
+        customer.attempts = (customer.attempts || 0) + 1;
+        customer.last_call_time = new Date().toISOString();
 
-          // Trigger calling adapter
-          const runId = await this.adapter.initiateCall(row.phone, {
-            customer_name: row.customer_name,
-            greeting: row.greeting
-          });
+        const runId = await this.adapter.initiateCall(customer.phone, {
+          customer_name: customer.customer_name,
+          greeting: customer.greeting
+        });
 
-          // Poll for call completion
-          let isComplete = false;
-          let pollAttempts = 0;
-          const maxPolls = 60; // 5 minutes max (60 * 5s)
-          
-          while (!isComplete && pollAttempts < maxPolls) {
-            isComplete = await this.adapter.getCallStatus(runId);
-            if (!isComplete) {
-              pollAttempts++;
-              if (typeof Utilities !== 'undefined') {
-                Utilities.sleep(5000);
-              } else {
-                await new Promise(resolve => setTimeout(resolve, 5000));
-              }
+        let isComplete = false;
+        let pollAttempts = 0;
+        const maxPolls = 60;
+
+        while (!isComplete && pollAttempts < maxPolls) {
+          isComplete = await this.adapter.getCallStatus(runId);
+          if (!isComplete) {
+            pollAttempts++;
+            if (typeof Utilities !== 'undefined') {
+              Utilities.sleep(5000);
+            } else {
+              await new Promise(resolve => setTimeout(resolve, 5000));
             }
           }
+        }
 
-          if (!isComplete) {
-            row.status = 'FAILED';
-            row.error = 'Call polling timeout exceeded';
-            return;
-          }
-
-          // Retrieve final call result
+        if (!isComplete) {
+          customer.status = 'FAILED';
+          customer.error = 'Call polling timeout exceeded';
+        } else {
           const result = await this.adapter.getCallResult(runId);
-          
-          row.call_duration = result.call_duration;
-          row.call_result = result.call_result;
+          customer.call_duration = result.call_duration;
+          customer.call_result = result.call_result;
 
           if (result.call_result === 'completed') {
-            row.status = 'COMPLETED';
-            row.error = '';
+            customer.status = 'COMPLETED';
+            customer.error = '';
           } else {
-            row.status = 'FAILED';
-            row.error = `Call failed with disposition: ${result.call_result}`;
+            customer.status = 'FAILED';
+            customer.error = `Call failed with disposition: ${result.call_result}`;
           }
-        } catch (err) {
-          row.status = 'FAILED';
-          row.error = err.message;
         }
-      })(customer);
+      } catch (err) {
+        customer.status = 'FAILED';
+        customer.error = err.message;
+      }
 
-      activeCalls.push(promise);
-      
-      // Simulate/apply spacing gap between trigger events
-      if (this.gapBetweenCallsMs > 0) {
+      // Apply the configured delay only AFTER the previous call has finished.
+      if (processedCount < this.batchSize && this.gapBetweenCallsMs > 0) {
         await new Promise(resolve => setTimeout(resolve, this.gapBetweenCallsMs));
       }
     }
 
-    await Promise.all(activeCalls);
     return { status: 'RUNNING', message: 'Batch run finished.', processedCount };
   }
 }
