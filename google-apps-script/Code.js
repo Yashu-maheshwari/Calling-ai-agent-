@@ -4,6 +4,24 @@
  */
 
 // Node test imports
+
+
+
+
+async function performOneClickLiveTest() {
+  Logger.log('Starting secure single live test...');
+  DRY_RUN = false;
+  try {
+    isolateSingleTestRow();
+    await runCampaignBatch('TEST-RAKSHA-BANDHAN');
+  } catch (err) {
+    Logger.log('Test error: ' + err.message);
+  } finally {
+    DRY_RUN = true;
+    Logger.log('Test finished, DRY_RUN reset to true.');
+  }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   global.CampaignQueueEngine = require('./campaign_queue');
   const adapters = require('./adapters');
@@ -677,6 +695,8 @@ function resetTestCampaignForRetest() {
 function runTestCampaignCreation() {
   createCampaign("TEST-RAKSHA-BANDHAN", "TEST - AME Bazaar Raksha Bandhan", "Namaste ji, main AME Bazaar ki taraf se bol raha hoon. Aapko aur aapke parivaar ko Raksha Bandhan ki bahut-bahut shubhkamnayein.");
 }
+
+
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
