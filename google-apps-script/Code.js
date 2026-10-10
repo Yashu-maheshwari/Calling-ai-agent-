@@ -378,7 +378,7 @@ async function runCampaignBatch(campaignId) {
       }
     }
 
-    function finalizeActiveCall(adapter) {
+    async function finalizeActiveCall(adapter) {
       var activeRunId = settingText("active_run_id", "");
       if (!activeRunId) return { active: false, completed: false };
 
