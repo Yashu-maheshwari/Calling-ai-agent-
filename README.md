@@ -599,3 +599,10 @@ GitHub source of truth:
 https://github.com/Yashu-maheshwari/Calling-ai-agent-
 
 Before making major changes, read this README and the relevant documentation under /docs.
+
+---
+
+## Owner handover guide
+
+If you return to this project after a long break, start with **[docs/OWNER_HANDOVER_GUIDE.md](docs/OWNER_HANDOVER_GUIDE.md)**. It explains the GAS functions, spreadsheet tabs, customer upload/validation flow, campaign queue, scheduler, dry-run/live-call distinction, pacing controls, safety gates, and what still needs live-deployment verification.
+
