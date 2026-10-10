@@ -18,7 +18,7 @@ class TelephonyAdapter {
 class MockTelephonyAdapter extends TelephonyAdapter {
   constructor() {
     super();
-    this.calls = new Map();
+    this.calls = global.mockCallsMap = global.mockCallsMap || new Map();
   }
 
   async initiateCall(phone, context) {
