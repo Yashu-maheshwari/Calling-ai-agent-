@@ -130,6 +130,8 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     global.SpreadsheetApp = mockSS;
     global.Logger = { log: console.log };
     global.LockService = new MockLockService();
+global.Session = { getScriptTimeZone: () => 'Asia/Kolkata' };
+global.Utilities = { formatDate: (date) => date.toISOString().split('T')[0], sleep: () => {} };
 
     // Setup initial sheet structures
     CodeGS.setupSheets();
@@ -464,3 +466,4 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
     global.LockService.lock.locked = false; // Reset lock
   });
 });
+

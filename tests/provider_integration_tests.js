@@ -29,6 +29,10 @@ class MockSpreadsheet {
 
 async function main() {
   global.SpreadsheetApp = new MockSpreadsheet();
+global.Session = { getScriptTimeZone: () => 'Asia/Kolkata' };
+global.Utilities = { formatDate: (date) => date.toISOString().split('T')[0], sleep: () => {} };
+global.Session = { getScriptTimeZone: () => 'Asia/Kolkata' };
+global.Utilities = { formatDate: (date) => date.toISOString().split('T')[0], sleep: () => {} };
   global.Logger = { log() {} };
   CodeGS.setupSheets();
 
@@ -179,3 +183,5 @@ main().catch((error) => {
   console.error('[FAIL] Provider integration tests:', error);
   process.exit(1);
 });
+
+
