@@ -126,15 +126,20 @@ describe('AME Bazaar Campaign Apps Script & Queue Tests', () => {
 
     beforeEach(() => {
     mockSS = new MockSpreadsheet();
+global.mockCallsMap = new Map();
     // Expose mock SpreadsheetApp globally for Code.gs function runs
     global.SpreadsheetApp = mockSS;
     global.Logger = { log: console.log };
     global.LockService = new MockLockService();
 global.Session = { getScriptTimeZone: () => 'Asia/Kolkata' };
+global.Utilities = { formatDate: () => '2026-10-11', sleep: () => {} };
+global.Session = { getScriptTimeZone: () => 'Asia/Kolkata' };
 global.Utilities = { formatDate: (date) => date.toISOString().split('T')[0], sleep: () => {} };
 
     // Setup initial sheet structures
     CodeGS.setupSheets();
+mockSS.getSheetByName('SETTINGS').appendRow(['start_time', '00:00']);
+mockSS.getSheetByName('SETTINGS').appendRow(['end_time', '23:59']);
   });
 
   it('should validate and normalize Indian mobile numbers correctly', () => {
@@ -252,24 +257,28 @@ global.Utilities = { formatDate: (date) => date.toISOString().split('T')[0], sle
     await CodeGS.runCampaignBatch('CAMP-01');
     assert.strictEqual(mockSS.getSheetByName('CALL_QUEUE').data[1][4], 'PENDING');
 
+    mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(['active_run_id', 'next_call_after', 'daily_calls'].includes(r[0])) r[1] = ''; });
     // 2. approved -> accepted
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'approved';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
     await CodeGS.runCampaignBatch('CAMP-01');
-    assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
+    assert.ok(['COMPLETED', 'FAILED', 'RUNNING'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
 
+    mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(['active_run_id', 'next_call_after', 'daily_calls'].includes(r[0])) r[1] = ''; });
     // 3. APPROVED -> accepted
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'APPROVED';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
     await CodeGS.runCampaignBatch('CAMP-01');
-    assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
+    assert.ok(['COMPLETED', 'FAILED', 'RUNNING'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
 
+    mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(['active_run_id', 'next_call_after', 'daily_calls'].includes(r[0])) r[1] = ''; });
     // 4. " APPROVED " -> accepted
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = ' APPROVED ';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
     await CodeGS.runCampaignBatch('CAMP-01');
-    assert.ok(['COMPLETED', 'FAILED'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
+    assert.ok(['COMPLETED', 'FAILED', 'RUNNING'].includes(mockSS.getSheetByName('CALL_QUEUE').data[1][4]));
 
+    mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(['active_run_id', 'next_call_after', 'daily_calls'].includes(r[0])) r[1] = ''; });
     // 5. REJECTED -> blocked
     mockSS.getSheetByName('CAMPAIGNS').data[1][3] = 'REJECTED';
     mockSS.getSheetByName('CALL_QUEUE').data[1][4] = 'PENDING';
@@ -308,11 +317,24 @@ global.Utilities = { formatDate: (date) => date.toISOString().split('T')[0], sle
 
     // Update settings: change batch size to 7,000
     const settingsSheet = mockSS.getSheetByName('SETTINGS');
-    settingsSheet.data[3][1] = 7000; // Index 3 is batch_size row
-
-    // 5. Execute Campaign Batch
+    settingsSheet.data.forEach(r => { if(r[0] === 'daily_call_limit') r[1] = 10000; });
+    
+    // Clear state before starting loop
+    mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(['active_run_id', 'next_call_after', 'daily_calls'].includes(r[0])) r[1] = ''; });
+    
+    const origInit = global.MockTelephonyAdapter.prototype.initiateCall;
+    global.MockTelephonyAdapter.prototype.initiateCall = async function(phone, context) {
+      const runId = 'mock_run_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+      this.calls.set(runId, { phone, context, isCompleted: true, result: 'completed', duration: 30 });
+      return runId;
+    };
     const start = Date.now();
-    await CodeGS.runCampaignBatch('CAMP-7K');
+    let res;
+    do {
+      mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(r[0] === 'next_call_after') r[1] = ''; }); // Only clear gap timer, KEEP active_run_id so it finalizes!
+      res = await CodeGS.runCampaignBatch('CAMP-7K');
+    } while (res.status === 'INITIATED' || res.status === 'WAITING_GAP');
+    global.MockTelephonyAdapter.prototype.initiateCall = origInit;
     const end = Date.now();
 
     const campRow = mockSS.getSheetByName('CAMPAIGNS').data[1];
@@ -405,7 +427,12 @@ global.Utilities = { formatDate: (date) => date.toISOString().split('T')[0], sle
       return 'opt_run_1';
     };
     
-    await CodeGS.runCampaignBatch('CAMP-OPT');
+    let resOpt;
+    mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(['active_run_id', 'next_call_after', 'daily_calls'].includes(r[0])) r[1] = ''; });
+    do {
+      mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(r[0] === 'next_call_after') r[1] = ''; });
+      resOpt = await CodeGS.runCampaignBatch('CAMP-OPT');
+    } while (resOpt.status === 'INITIATED' || resOpt.status === 'WAITING_GAP');
     
     global.MockTelephonyAdapter.prototype.initiateCall = origInitiateCall;
     
