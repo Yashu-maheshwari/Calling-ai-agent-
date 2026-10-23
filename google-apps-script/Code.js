@@ -8,17 +8,32 @@
 
 
 
+/**
+ * Safe mock-only test function.
+ * Real calls are PERMANENTLY DISABLED in this function.
+ * Strictly enforces DRY_RUN = true and routes exclusively to MockTelephonyAdapter.
+ */
 async function performOneClickLiveTest() {
-  Logger.log('Starting secure single live test...');
-  DRY_RUN = false;
+  Logger.log('Starting safe mock-only single test (real calls permanently disabled)...');
+  // Safety Invariant 1: DRY_RUN must remain true. Under no circumstances may this function disable DRY_RUN.
+  DRY_RUN = true;
+  if (typeof global !== 'undefined') global.DRY_RUN = true;
   try {
-    isolateSingleTestRow();
-    await runCampaignBatch('TEST-RAKSHA-BANDHAN');
+    if (typeof isolateSingleTestRow === 'function') {
+      isolateSingleTestRow();
+    }
+    // Safety Invariant 2: Explicit mock adapter injection.
+    // Even if DRY_RUN were accidentally manipulated to false, passing MockTelephonyAdapter
+    // guarantees that real DograhTelephonyAdapter is never constructed or dialed.
+    var mockAdapter = new MockTelephonyAdapter();
+    return await runCampaignBatch('TEST-RAKSHA-BANDHAN', mockAdapter);
   } catch (err) {
-    Logger.log('Test error: ' + err.message);
+    Logger.log('Mock test error: ' + err.message);
+    return { status: 'ERROR', error: err.message };
   } finally {
     DRY_RUN = true;
-    Logger.log('Test finished, DRY_RUN reset to true.');
+    if (typeof global !== 'undefined') global.DRY_RUN = true;
+    Logger.log('Mock test finished. DRY_RUN is enforced true.');
   }
 }
 
@@ -40,6 +55,7 @@ function getSpreadsheet() {
 }
 
 var DRY_RUN = true;
+if (typeof global !== 'undefined') global.DRY_RUN = DRY_RUN;
 
 function setupSheets() {
   var ss = getSpreadsheet();
@@ -234,7 +250,7 @@ function readScriptProperty(name) {
  * Campaign execution path. The queue engine never selects a provider itself.
  * DRY_RUN is the authoritative current safety switch.
  */
-async function runCampaignBatch(campaignId) {
+async function runCampaignBatch(campaignId, adapterOverride) {
   // Compliance-first execution model:
   // - GLOBAL daily cap across all campaigns.
   // - ONE active PSTN call at a time.
@@ -336,7 +352,12 @@ async function runCampaignBatch(campaignId) {
     }
 
     function buildAdapter() {
+      if (adapterOverride) return adapterOverride;
       if (DRY_RUN === true) return new MockTelephonyAdapter();
+      // Hard interlock: Test campaigns are strictly forbidden from real telephony adapters.
+      if (campaignId === 'TEST-RAKSHA-BANDHAN') {
+        throw new Error('CRITICAL SAFETY BLOCK: TEST-RAKSHA-BANDHAN is strictly mock-only. Real telephony adapter blocked.');
+      }
       var apiEndpoint = readScriptProperty('DOGRAH_API_ENDPOINT');
       var apiKey = readScriptProperty('DOGRAH_API_KEY');
       var workflowId = Number(readScriptProperty('DOGRAH_WORKFLOW_ID') || 1);
@@ -693,14 +714,18 @@ function resetTestCampaignForRetest() {
 }
 
 function runTestCampaignCreation() {
-  createCampaign("TEST-RAKSHA-BANDHAN", "TEST - AME Bazaar Raksha Bandhan", "Namaste ji, main AME Bazaar ki taraf se bol raha hoon. Aapko aur aapke parivaar ko Raksha Bandhan ki bahut-bahut shubhkamnayein.");
+  createCampaign("TEST-RAKSHA-BANDHAN", "TEST - AME Bazaar Saree Festive", "Namaste ji, main AME Bazaar, Kirari se bol raha/rahi hoon. Hum aapko hamari nayi saree collection aur tyoharon ke offers ke baare mein batane ke liye call kar rahe hain.");
 }
 
 
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    DRY_RUN: DRY_RUN,
+    get DRY_RUN() { return DRY_RUN; },
+    set DRY_RUN(val) {
+      DRY_RUN = val;
+      if (typeof global !== 'undefined') global.DRY_RUN = val;
+    },
     setupSheets: setupSheets,
     validateIndianMobile: validateIndianMobile,
     validateCustomers: validateCustomers,
@@ -718,6 +743,7 @@ if (typeof module !== 'undefined' && module.exports) {
     runScheduledCampaigns: runScheduledCampaigns,
     installSafeCampaignScheduler: installSafeCampaignScheduler,
     stopSafeCampaignScheduler: stopSafeCampaignScheduler,
-    resetDailyPacingCounter: resetDailyPacingCounter
+    resetDailyPacingCounter: resetDailyPacingCounter,
+    performOneClickLiveTest: performOneClickLiveTest
   };
 }

@@ -492,5 +492,84 @@ mockSS.getSheetByName('SETTINGS').appendRow(['end_time', '23:59']);
     assert.strictEqual(result.processed, 0);
     global.LockService.lock.locked = false; // Reset lock
   });
+
+  it('should guarantee performOneClickLiveTest is mock-only and strictly preserves DRY_RUN=true with HTTP tripwire', async () => {
+    // Install a tripwire on UrlFetchApp that explodes if any real HTTP request is dispatched
+    let realHttpRequestAttempted = false;
+    const origUrlFetch = global.UrlFetchApp;
+    global.UrlFetchApp = {
+      fetch: (url, opts) => {
+        realHttpRequestAttempted = true;
+        throw new Error(`CRITICAL TRIPWIRE BREACH: Real HTTP request attempted to ${url}!`);
+      }
+    };
+
+    try {
+      // Intentionally simulate DRY_RUN accidentally set to false
+      CodeGS.DRY_RUN = false;
+
+      // Reset test campaign to APPROVED
+      CodeGS.resetTestCampaignForRetest();
+
+      // Clear pacing locks
+      mockSS.getSheetByName('SETTINGS').data.forEach(r => { if(['active_run_id', 'next_call_after', 'daily_calls'].includes(r[0])) r[1] = ''; });
+
+      const result = await CodeGS.performOneClickLiveTest();
+
+      // Tripwire must not have been tripped
+      assert.strictEqual(realHttpRequestAttempted, false, 'Real HTTP request was attempted during performOneClickLiveTest!');
+
+      // DRY_RUN must remain strictly true during and after execution
+      assert.strictEqual(CodeGS.DRY_RUN, true, 'DRY_RUN must be enforced true');
+
+      // Verify it routed safely through MockTelephonyAdapter
+      if (result && result.status === 'INITIATED') {
+        assert.ok(result.runId.startsWith('mock_run_'), 'Expected mock_run ID prefix, got: ' + result.runId);
+      }
+
+      // Verify buildAdapter() hard interlock: TEST-RAKSHA-BANDHAN rejects DograhTelephonyAdapter if DRY_RUN is false
+      CodeGS.DRY_RUN = false;
+      let buildAdapterBlocked = false;
+      try {
+        await CodeGS.runCampaignBatch('TEST-RAKSHA-BANDHAN');
+      } catch (err) {
+        if (err.message.includes('TEST-RAKSHA-BANDHAN is strictly mock-only')) {
+          buildAdapterBlocked = true;
+        }
+      }
+      assert.strictEqual(buildAdapterBlocked, true, 'buildAdapter must block TEST-RAKSHA-BANDHAN when DRY_RUN is false');
+
+      // Verify direct DograhTelephonyAdapter calls are blocked by Level 3 guard when DRY_RUN is true
+      CodeGS.DRY_RUN = true;
+      const directAdapter = new global.DograhTelephonyAdapter({ apiEndpoint: 'https://dograh.invalid', apiKey: 'KEY', workflowId: 1 });
+      let directInitiateBlocked = false;
+      try {
+        await directAdapter.initiateCall('9999988888', {});
+      } catch (err) {
+        if (err.message.includes('CRITICAL SAFETY BLOCK')) directInitiateBlocked = true;
+      }
+      assert.strictEqual(directInitiateBlocked, true, 'DograhTelephonyAdapter.initiateCall must block when DRY_RUN is true');
+
+      let directStatusBlocked = false;
+      try {
+        await directAdapter.getCallStatus('WR-TEL-OUT-123');
+      } catch (err) {
+        if (err.message.includes('CRITICAL SAFETY BLOCK')) directStatusBlocked = true;
+      }
+      assert.strictEqual(directStatusBlocked, true, 'DograhTelephonyAdapter.getCallStatus must block when DRY_RUN is true');
+
+      let directResultBlocked = false;
+      try {
+        await directAdapter.getCallResult('WR-TEL-OUT-123');
+      } catch (err) {
+        if (err.message.includes('CRITICAL SAFETY BLOCK')) directResultBlocked = true;
+      }
+      assert.strictEqual(directResultBlocked, true, 'DograhTelephonyAdapter.getCallResult must block when DRY_RUN is true');
+      assert.strictEqual(realHttpRequestAttempted, false, 'Tripwire was tripped during direct Dograh calls!');
+    } finally {
+      CodeGS.DRY_RUN = true;
+      global.UrlFetchApp = origUrlFetch;
+    }
+  });
 });
 

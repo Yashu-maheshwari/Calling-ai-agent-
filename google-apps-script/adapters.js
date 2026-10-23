@@ -80,6 +80,10 @@ class DograhTelephonyAdapter extends TelephonyAdapter {
     };
 
     if (typeof UrlFetchApp !== 'undefined') {
+      const dryRunActive = (typeof DRY_RUN !== 'undefined' && DRY_RUN === true) || (typeof global !== 'undefined' && global.DRY_RUN === true);
+      if (dryRunActive) {
+        throw new Error('CRITICAL SAFETY BLOCK: Real Dograh call attempted while DRY_RUN is true.');
+      }
       let response;
       try {
         response = UrlFetchApp.fetch(url, {
@@ -131,6 +135,10 @@ class DograhTelephonyAdapter extends TelephonyAdapter {
     const url = `${this.apiEndpoint}/api/v1/workflow/${this.workflowId}/runs/${numericId}`;
     
     if (typeof UrlFetchApp !== 'undefined') {
+      const dryRunActive = (typeof DRY_RUN !== 'undefined' && DRY_RUN === true) || (typeof global !== 'undefined' && global.DRY_RUN === true);
+      if (dryRunActive) {
+        throw new Error('CRITICAL SAFETY BLOCK: Real Dograh status request blocked while DRY_RUN is true.');
+      }
       let response;
       try {
         response = UrlFetchApp.fetch(url, {
@@ -171,6 +179,10 @@ class DograhTelephonyAdapter extends TelephonyAdapter {
     const url = `${this.apiEndpoint}/api/v1/workflow/${this.workflowId}/runs/${numericId}`;
     
     if (typeof UrlFetchApp !== 'undefined') {
+      const dryRunActive = (typeof DRY_RUN !== 'undefined' && DRY_RUN === true) || (typeof global !== 'undefined' && global.DRY_RUN === true);
+      if (dryRunActive) {
+        throw new Error('CRITICAL SAFETY BLOCK: Real Dograh result request blocked while DRY_RUN is true.');
+      }
       let response;
       try {
         response = UrlFetchApp.fetch(url, {
